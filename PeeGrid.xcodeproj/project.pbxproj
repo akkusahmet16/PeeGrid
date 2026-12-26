@@ -1,0 +1,527 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* PeeGridApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* PeeGridApp.swift */; };
+		A10000020000000000000001 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* AppState.swift */; };
+		A10000030000000000000001 /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* RootTabView.swift */; };
+		A10000040000000000000001 /* PeeGridTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* PeeGridTheme.swift */; };
+		A10000050000000000000001 /* PeeLogModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000001 /* PeeLogModel.swift */; };
+		A10000060000000000000001 /* CelebrationStateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000001 /* CelebrationStateModel.swift */; };
+		A10000070000000000000001 /* LocalPeeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000070000000000000001 /* LocalPeeStore.swift */; };
+		A10000080000000000000001 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000080000000000000001 /* HomeView.swift */; };
+		A10000090000000000000001 /* TargetSelectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000090000000000000001 /* TargetSelectionSheet.swift */; };
+		A10000100000000000000001 /* CelebrationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* CelebrationSheet.swift */; };
+		A10000110000000000000001 /* ManualEntrySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000110000000000000001 /* ManualEntrySheet.swift */; };
+		A10000120000000000000001 /* GridsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000120000000000000001 /* GridsTabView.swift */; };
+		A10000130000000000000001 /* GridDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000130000000000000001 /* GridDetailView.swift */; };
+		A10000140000000000000001 /* WeeklyGridViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000140000000000000001 /* WeeklyGridViews.swift */; };
+		A10000150000000000000001 /* DailyGridViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000150000000000000001 /* DailyGridViews.swift */; };
+		A10000160000000000000001 /* ProfileTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000160000000000000001 /* ProfileTabView.swift */; };
+		A10000170000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000170000000000000001 /* Assets.xcassets */; };
+		A10000180000000000000001 /* PeeGridCore in Frameworks */ = {isa = PBXBuildFile; productRef = F10000010000000000000001 /* PeeGridCore */; };
+		A10000190000000000000001 /* PeeGridSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000190000000000000001 /* PeeGridSmokeTests.swift */; };
+		A10000210000000000000001 /* PeeGridAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000220000000000000001 /* PeeGridAppTests.swift */; };
+		A10000200000000000000001 /* PeeGridCore in Frameworks */ = {isa = PBXBuildFile; productRef = F10000020000000000000001 /* PeeGridCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E10000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D10000010000000000000001;
+			remoteInfo = PeeGrid;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		B10000010000000000000001 /* PeeGridApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridApp.swift; sourceTree = "<group>"; };
+		B10000020000000000000001 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		B10000030000000000000001 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
+		B10000040000000000000001 /* PeeGridTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridTheme.swift; sourceTree = "<group>"; };
+		B10000050000000000000001 /* PeeLogModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeLogModel.swift; sourceTree = "<group>"; };
+		B10000060000000000000001 /* CelebrationStateModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CelebrationStateModel.swift; sourceTree = "<group>"; };
+		B10000070000000000000001 /* LocalPeeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPeeStore.swift; sourceTree = "<group>"; };
+		B10000080000000000000001 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		B10000090000000000000001 /* TargetSelectionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetSelectionSheet.swift; sourceTree = "<group>"; };
+		B10000100000000000000001 /* CelebrationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CelebrationSheet.swift; sourceTree = "<group>"; };
+		B10000110000000000000001 /* ManualEntrySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEntrySheet.swift; sourceTree = "<group>"; };
+		B10000120000000000000001 /* GridsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridsTabView.swift; sourceTree = "<group>"; };
+		B10000130000000000000001 /* GridDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridDetailView.swift; sourceTree = "<group>"; };
+		B10000140000000000000001 /* WeeklyGridViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyGridViews.swift; sourceTree = "<group>"; };
+		B10000150000000000000001 /* DailyGridViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGridViews.swift; sourceTree = "<group>"; };
+		B10000160000000000000001 /* ProfileTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTabView.swift; sourceTree = "<group>"; };
+		B10000170000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000180000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000190000000000000001 /* PeeGridSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridSmokeTests.swift; sourceTree = "<group>"; };
+		B10000220000000000000001 /* PeeGridAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridAppTests.swift; sourceTree = "<group>"; };
+		B10000200000000000000001 /* PeeGrid.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PeeGrid.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000210000000000000001 /* PeeGridTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PeeGridTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D20000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000180000000000000001 /* PeeGridCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D20000020000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000200000000000000001 /* PeeGridCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		G10000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				G10000020000000000000001 /* PeeGridApp */,
+				G10000100000000000000001 /* PeeGridTests */,
+				G10000110000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		G10000020000000000000001 /* PeeGridApp */ = {
+			isa = PBXGroup;
+			children = (
+				G10000030000000000000001 /* App */,
+				G10000040000000000000001 /* Theme */,
+				G10000050000000000000001 /* Persistence */,
+				G10000060000000000000001 /* Features */,
+				B10000170000000000000001 /* Assets.xcassets */,
+				B10000180000000000000001 /* Info.plist */,
+			);
+			path = PeeGridApp;
+			sourceTree = "<group>";
+		};
+		G10000030000000000000001 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B10000010000000000000001 /* PeeGridApp.swift */,
+				B10000020000000000000001 /* AppState.swift */,
+				B10000030000000000000001 /* RootTabView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		G10000040000000000000001 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				B10000040000000000000001 /* PeeGridTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		G10000050000000000000001 /* Persistence */ = {
+			isa = PBXGroup;
+			children = (
+				B10000050000000000000001 /* PeeLogModel.swift */,
+				B10000060000000000000001 /* CelebrationStateModel.swift */,
+				B10000070000000000000001 /* LocalPeeStore.swift */,
+			);
+			path = Persistence;
+			sourceTree = "<group>";
+		};
+		G10000060000000000000001 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				G10000070000000000000001 /* Home */,
+				G10000080000000000000001 /* ManualEntry */,
+				G10000090000000000000001 /* Grids */,
+				G10000120000000000000001 /* Profile */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		G10000070000000000000001 /* Home */ = {
+			isa = PBXGroup;
+			children = (
+				B10000080000000000000001 /* HomeView.swift */,
+				B10000090000000000000001 /* TargetSelectionSheet.swift */,
+				B10000100000000000000001 /* CelebrationSheet.swift */,
+			);
+			path = Home;
+			sourceTree = "<group>";
+		};
+		G10000080000000000000001 /* ManualEntry */ = {
+			isa = PBXGroup;
+			children = (
+				B10000110000000000000001 /* ManualEntrySheet.swift */,
+			);
+			path = ManualEntry;
+			sourceTree = "<group>";
+		};
+		G10000090000000000000001 /* Grids */ = {
+			isa = PBXGroup;
+			children = (
+				B10000120000000000000001 /* GridsTabView.swift */,
+				B10000130000000000000001 /* GridDetailView.swift */,
+				B10000140000000000000001 /* WeeklyGridViews.swift */,
+				B10000150000000000000001 /* DailyGridViews.swift */,
+			);
+			path = Grids;
+			sourceTree = "<group>";
+		};
+		G10000100000000000000001 /* PeeGridTests */ = {
+			isa = PBXGroup;
+			children = (
+				B10000190000000000000001 /* PeeGridSmokeTests.swift */,
+				B10000220000000000000001 /* PeeGridAppTests.swift */,
+			);
+			path = PeeGridTests;
+			sourceTree = "<group>";
+		};
+		G10000110000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B10000200000000000000001 /* PeeGrid.app */,
+				B10000210000000000000001 /* PeeGridTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		G10000120000000000000001 /* Profile */ = {
+			isa = PBXGroup;
+			children = (
+				B10000160000000000000001 /* ProfileTabView.swift */,
+			);
+			path = Profile;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D10000010000000000000001 /* PeeGrid */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = H10000020000000000000001 /* Build configuration list for PBXNativeTarget "PeeGrid" */;
+			buildPhases = (
+				D30000010000000000000001 /* Sources */,
+				D20000010000000000000001 /* Frameworks */,
+				D40000010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PeeGrid;
+			packageProductDependencies = (
+				F10000010000000000000001 /* PeeGridCore */,
+			);
+			productName = PeeGrid;
+			productReference = B10000200000000000000001 /* PeeGrid.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D10000020000000000000001 /* PeeGridTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = H10000030000000000000001 /* Build configuration list for PBXNativeTarget "PeeGridTests" */;
+			buildPhases = (
+				D30000020000000000000001 /* Sources */,
+				D20000020000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C20000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = PeeGridTests;
+			packageProductDependencies = (
+				F10000020000000000000001 /* PeeGridCore */,
+			);
+			productName = PeeGridTests;
+			productReference = B10000210000000000000001 /* PeeGridTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E10000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					D10000010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					D10000020000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = D10000010000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = H10000010000000000000001 /* Build configuration list for PBXProject "PeeGrid" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = tr;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				tr,
+				en,
+				Base,
+			);
+			mainGroup = G10000010000000000000001;
+			packageReferences = (
+				F20000010000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridCore" */,
+			);
+			productRefGroup = G10000110000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D10000010000000000000001 /* PeeGrid */,
+				D10000020000000000000001 /* PeeGridTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D40000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000170000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D30000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* PeeGridApp.swift in Sources */,
+				A10000020000000000000001 /* AppState.swift in Sources */,
+				A10000030000000000000001 /* RootTabView.swift in Sources */,
+				A10000040000000000000001 /* PeeGridTheme.swift in Sources */,
+				A10000050000000000000001 /* PeeLogModel.swift in Sources */,
+				A10000060000000000000001 /* CelebrationStateModel.swift in Sources */,
+				A10000070000000000000001 /* LocalPeeStore.swift in Sources */,
+				A10000080000000000000001 /* HomeView.swift in Sources */,
+				A10000090000000000000001 /* TargetSelectionSheet.swift in Sources */,
+				A10000100000000000000001 /* CelebrationSheet.swift in Sources */,
+				A10000110000000000000001 /* ManualEntrySheet.swift in Sources */,
+				A10000120000000000000001 /* GridsTabView.swift in Sources */,
+				A10000130000000000000001 /* GridDetailView.swift in Sources */,
+				A10000140000000000000001 /* WeeklyGridViews.swift in Sources */,
+				A10000150000000000000001 /* DailyGridViews.swift in Sources */,
+				A10000160000000000000001 /* ProfileTabView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D30000020000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000190000000000000001 /* PeeGridSmokeTests.swift in Sources */,
+				A10000210000000000000001 /* PeeGridAppTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C20000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D10000010000000000000001 /* PeeGrid */;
+			targetProxy = C10000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		I10000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		I10000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		I10000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = tr;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PeeGridApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peegrid.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		I10000040000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = tr;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PeeGridApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peegrid.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		I10000050000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.peegrid.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PeeGrid.app/PeeGrid";
+			};
+			name = Debug;
+		};
+		I10000060000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.peegrid.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PeeGrid.app/PeeGrid";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		H10000010000000000000001 /* Build configuration list for PBXProject "PeeGrid" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				I10000010000000000000001 /* Debug */,
+				I10000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		H10000020000000000000001 /* Build configuration list for PBXNativeTarget "PeeGrid" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				I10000030000000000000001 /* Debug */,
+				I10000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		H10000030000000000000001 /* Build configuration list for PBXNativeTarget "PeeGridTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				I10000050000000000000001 /* Debug */,
+				I10000060000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		F20000010000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/PeeGridCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F10000010000000000000001 /* PeeGridCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F20000010000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridCore" */;
+			productName = PeeGridCore;
+		};
+		F10000020000000000000001 /* PeeGridCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F20000010000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridCore" */;
+			productName = PeeGridCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+	};
+	rootObject = E10000010000000000000001 /* Project object */;
+}
