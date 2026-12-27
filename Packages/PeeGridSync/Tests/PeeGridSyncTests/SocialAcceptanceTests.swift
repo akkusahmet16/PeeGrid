@@ -249,7 +249,11 @@ final class SocialAcceptanceTests: XCTestCase {
         }
         let empty = try await g.detail()
         XCTAssertEqual(empty.snapshot.totalValidCount, 0)
-        await expect(.forbidden) { try await g.ece.deleteLog(logID: cancelled.id) }
+        try await g.ece.deleteLog(logID: cancelled.id)
+        try await g.ece.deleteLog(logID: cancelled.id)
+        await expect(.conflict("log_id_deleted")) {
+            _ = try await g.ece.submitLog(cancelled, targetMembershipIDs: [g.member])
+        }
 
         // A fresh job in the same UTC minute would be a duplicate if undo had left a personal row.
         let queued = try g.log(g.eceID)
@@ -416,5 +420,99 @@ final class SocialAcceptanceTests: XCTestCase {
         let pending = try await g.ahmet.inviteFriend(gridID: b.id, inviteeID: g.eceID)
         try await g.ahmet.removeFriend(friendshipID: g.friendship)
         await expect(.forbidden) { _ = try await g.ece.respondInvite(inviteID: pending.id, accept: true) }
+    }
+
+    func testCancellationIsScopedToCaller() async throws {
+        let g = try await SocialGroup()
+        let log = try g.log(g.eceID)
+        try await g.ahmet.deleteLog(logID: log.id)
+        let result = try await g.ece.submitLog(log, targetMembershipIDs: [])
+        XCTAssertTrue(result.personalRecorded)
+        await expect(.forbidden) { try await g.ahmet.deleteLog(logID: log.id) }
+    }
+
+    func testBlockCancelsTransferAndPreventsReplacement() async throws {
+        for ownerBlocks in [true, false] {
+            let g = try await SocialGroup()
+            let sender = g.ahmet, recipient = g.ece
+            let blocker = ownerBlocks ? sender : recipient
+            let peer = ownerBlocks ? g.eceID : g.ahmetID
+            let offer = try await sender.requestOwnershipTransfer(gridID: g.grid, newOwnerUserID: g.eceID)
+            try await blocker.blockUser(userID: peer)
+            for client in [sender, recipient] {
+                let listed = try await client.listMyOwnershipTransfers()
+                XCTAssertTrue(listed.isEmpty)
+            }
+            await expect(.forbidden) {
+                _ = try await sender.requestOwnershipTransfer(gridID: g.grid, newOwnerUserID: g.eceID)
+            }
+            await expect(.forbidden) { try await recipient.respondOwnershipTransfer(transferID: offer.id, accept: true) }
+            try await blocker.unblockUser(userID: peer)
+            await expect(.forbidden) { try await recipient.respondOwnershipTransfer(transferID: offer.id, accept: true) }
+            _ = try await sender.requestOwnershipTransfer(gridID: g.grid, newOwnerUserID: g.eceID)
+        }
+    }
+
+    func testInputLimitsBeforeDeduplication() async throws {
+        let g = try await SocialGroup()
+        await expect(.conflict("invalid_grid_name")) {
+            _ = try await g.ahmet.createGrid(name: "\nGrid", inviteeIDs: [])
+        }
+        await expect(.conflict("too_many_invitees")) {
+            _ = try await g.ahmet.createGrid(name: "Grid", inviteeIDs: Array(repeating: g.eceID, count: 51))
+        }
+        await expect(.conflict("too_many_targets")) {
+            _ = try await g.ece.submitLog(g.log(g.eceID), targetMembershipIDs: Array(repeating: g.member, count: 101))
+        }
+        let forged = GridEvent(
+            id: UUID(), userID: g.eceID, occurredAtUTC: g.clock.now, localYear: 2024, localMonth: 1, localDay: 1,
+            localWeekday: 1, localHour: 0, localMinute: 1, timeZoneIdentifier: "UTC", utcOffsetSeconds: 0, isManual: true
+        )
+        await expect(.conflict("invalid_local_components")) {
+            _ = try await g.ece.submitLog(forged, targetMembershipIDs: [])
+        }
+        let state = try await g.ece.fetchMyPersonalState()
+        XCTAssertTrue(state.events.isEmpty)
+    }
+
+    func testPersonalCelebrationPersistsAcrossDeletionAndNewDevice() async throws {
+        let g = try await SocialGroup()
+        for minute in 0..<GridConstants.dailyCellCount {
+            let event = try g.log(g.eceID, offset: -Double(minute * 60))
+            _ = try await g.ece.submitLog(event, targetMembershipIDs: [])
+            if minute == GridConstants.dailyCellCount - 1 {
+                try await g.ece.deleteLog(logID: event.id)
+            }
+        }
+        let device = g.server.makeClient()
+        _ = try await device.signIn(email: "ece@example.test", password: "test")
+        let state = try await device.fetchMyPersonalState()
+        XCTAssertEqual(state.events.count, 1439)
+        XCTAssertEqual(state.celebrationRecord, .init(hasCelebratedA01: true, hasCelebratedA02: false))
+        let peer = try await g.ahmet.fetchMyPersonalState()
+        XCTAssertEqual(peer.celebrationRecord, .init())
+    }
+
+    func testWeeklyCelebrationSurvivesUndoBeforeFetch() async throws {
+        let g = try await SocialGroup()
+        for minute in 0..<GridConstants.weeklyCellCount {
+            let event = try g.log(g.eceID, offset: -Double(minute * 60))
+            _ = try await g.ece.submitLog(event, targetMembershipIDs: [])
+            if minute == GridConstants.weeklyCellCount - 1 {
+                try await g.ece.deleteLog(logID: event.id)
+            }
+        }
+        let state = try await g.ece.fetchMyPersonalState()
+        XCTAssertEqual(state.events.count, GridConstants.weeklyCellCount - 1)
+        XCTAssertEqual(state.celebrationRecord, .init(hasCelebratedA01: true, hasCelebratedA02: true))
+    }
+
+    func testLocalClearFailurePreservesSessionAndAccount() async throws {
+        let api = LocalMultiUserServer().makeClient(sessionStorage: FailingClearStorage())
+        let account = try await api.signUp(email: "test@example.test", password: "test", username: "test")
+        await expect(.localCleanupFailed) { try await api.signOut() }
+        await expect(.localCleanupFailed) { try await api.deleteMyAccount() }
+        let current = await api.currentSession()
+        XCTAssertEqual(current, account)
     }
 }

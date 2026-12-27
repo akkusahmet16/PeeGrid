@@ -37,6 +37,7 @@
 		A10000280000000000000001 /* GridSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000290000000000000001 /* GridSettingsSheet.swift */; };
 		A10000290000000000000001 /* PeeGridSync in Frameworks */ = {isa = PBXBuildFile; productRef = F10000030000000000000001 /* PeeGridSync */; };
 		A10000300000000000000001 /* PeeGridSync in Frameworks */ = {isa = PBXBuildFile; productRef = F10000040000000000000001 /* PeeGridSync */; };
+		A10000310000000000000001 /* PeeGridComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000310000000000000001 /* PeeGridComponents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -80,6 +81,7 @@
 		B10000280000000000000001 /* SharedGridDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedGridDetailView.swift; sourceTree = "<group>"; };
 		B10000290000000000000001 /* GridSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridSettingsSheet.swift; sourceTree = "<group>"; };
 		B10000300000000000000001 /* Supabase.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Supabase.xcconfig; sourceTree = "<group>"; };
+		B10000310000000000000001 /* PeeGridComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridComponents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -141,6 +143,7 @@
 			isa = PBXGroup;
 			children = (
 				B10000040000000000000001 /* PeeGridTheme.swift */,
+				B10000310000000000000001 /* PeeGridComponents.swift */,
 			);
 			path = Theme;
 			sourceTree = "<group>";
@@ -368,6 +371,7 @@
 				A10000020000000000000001 /* AppState.swift in Sources */,
 				A10000030000000000000001 /* RootTabView.swift in Sources */,
 				A10000040000000000000001 /* PeeGridTheme.swift in Sources */,
+				A10000310000000000000001 /* PeeGridComponents.swift in Sources */,
 				A10000050000000000000001 /* PeeLogModel.swift in Sources */,
 				A10000060000000000000001 /* CelebrationStateModel.swift in Sources */,
 				A10000070000000000000001 /* LocalPeeStore.swift in Sources */,

@@ -90,6 +90,9 @@ public actor LocalMultiUserServer {
     private var memberships: [UUID: Membership] = [:]
     private var logs: [UUID: GridEvent] = [:]
     private var deleted: Set<UUID> = []
+    private var activeLogIDsByMinute: [UUID: [Int64: UUID]] = [:]
+    private var cancelledLogIDs: [UUID: Set<UUID>] = [:]
+    private var personalCelebrations: [UUID: AchievementCelebrationRecord] = [:]
 
     public init(clock: @escaping @Sendable () -> Date = { Date() }) {
         self.clock = clock
@@ -157,8 +160,9 @@ public actor LocalMultiUserServer {
     }
 
     func signOut(_ storage: SessionStorage) throws {
-        if let session = storage.load() { sessions.removeValue(forKey: session.accessToken) }
-        try storage.clear()
+        let session = storage.load()
+        try storage.clearForAccountExit()
+        if let session { sessions.removeValue(forKey: session.accessToken) }
     }
 
     func updateUsername(_ storage: SessionStorage, _ username: String) throws -> UserProfile {
@@ -255,6 +259,9 @@ public actor LocalMultiUserServer {
         let id = friendships.first(where: { $0.value.peer(of: user) == userID })?.key ?? UUID()
         friendships.removeValue(forKey: id)
         cancelInvites(user, userID)
+        for (id, transfer) in transfers where transfer.pending && transfer.involves(user) && transfer.involves(userID) {
+            transfers[id]?.pending = false
+        }
         blocks[id] = Friendship(sender: user, recipient: userID)
     }
 
@@ -313,6 +320,10 @@ public actor LocalMultiUserServer {
 
     func createGrid(_ storage: SessionStorage, name: String, inviteeIDs: [UUID]) throws -> SharedGridSummary {
         let user = try caller(storage)
+        guard name.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw BackendError.conflict("invalid_grid_name")
+        }
+        guard inviteeIDs.count <= 50 else { throw BackendError.conflict("too_many_invitees") }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...40).contains(name.unicodeScalars.count) else { throw BackendError.conflict("invalid_grid_name") }
         let peers = Set(inviteeIDs)
@@ -401,7 +412,8 @@ public actor LocalMultiUserServer {
     func listMyOwnershipTransfers(_ storage: SessionStorage) throws -> [OwnershipTransferRecord] {
         let user = try caller(storage)
         return transfers.compactMap { id, transfer -> OwnershipTransferRecord? in
-            guard transfer.pending, transfer.involves(user) else { return nil }
+            guard transfer.pending, transfer.involves(user),
+                  !blocked(transfer.sender, transfer.recipient) else { return nil }
             return transferRecord(id, transfer)
         }.sorted {
             $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt
@@ -412,7 +424,8 @@ public actor LocalMultiUserServer {
         _ storage: SessionStorage, gridID: UUID, newOwnerUserID: UUID
     ) throws -> OwnershipTransferRecord {
         let user = try caller(storage)
-        guard grids[gridID]?.owner == user, newOwnerUserID != user else { throw BackendError.forbidden }
+        guard grids[gridID]?.owner == user, newOwnerUserID != user,
+              !blocked(user, newOwnerUserID) else { throw BackendError.forbidden }
         _ = try requireMember(newOwnerUserID, in: gridID)
         for (id, transfer) in transfers where transfer.grid == gridID && transfer.pending {
             transfers[id]?.pending = false
@@ -436,7 +449,9 @@ public actor LocalMultiUserServer {
         }
         if accept {
             let gridID = transfer.grid
-            guard grids[gridID]?.owner == transfer.sender else { throw BackendError.forbidden }
+            guard grids[gridID]?.owner == transfer.sender, !blocked(transfer.sender, user) else {
+                throw BackendError.forbidden
+            }
             _ = try requireMember(transfer.sender, in: gridID)
             _ = try requireMember(user, in: gridID)
             invites = invites.filter { $0.value.grid != gridID }
@@ -466,7 +481,10 @@ public actor LocalMultiUserServer {
         guard owned.allSatisfy({ activeMembers($0.id).count == 1 }) else {
             throw BackendError.ownerMustTransferOrDeleteFirst
         }
-        try storage.clear()
+        try storage.clearForAccountExit()
+        activeLogIDsByMinute.removeValue(forKey: user)
+        cancelledLogIDs.removeValue(forKey: user)
+        personalCelebrations.removeValue(forKey: user)
         for grid in owned { deleteGrid(grid.id) }
         let now = clock()
         for member in memberships.values where member.active && member.user == user {
@@ -557,9 +575,11 @@ public actor LocalMultiUserServer {
             throw BackendError.conflict("invalid_timestamp")
         }
         guard event.occurredAtUTC <= clock() else { throw BackendError.conflict("future_timestamp") }
+        guard targetMembershipIDs.count <= 100 else { throw BackendError.conflict("too_many_targets") }
+        guard cancelledLogIDs[user]?.contains(event.id) != true else { throw BackendError.conflict("log_id_deleted") }
         let existing = logs[event.id]
         if let existing, existing.userID != user { throw BackendError.forbidden }
-        guard event.hasValidLocalComponents, (1...12).contains(event.localMonth), (1...31).contains(event.localDay) else {
+        if existing == nil && !event.hasValidLocalComponents {
             throw BackendError.conflict("invalid_local_components")
         }
         guard !event.isDeleted, !deleted.contains(event.id) else { throw BackendError.conflict("log_id_deleted") }
@@ -570,14 +590,14 @@ public actor LocalMultiUserServer {
             targets += memberships.values.compactMap { member in
                 member.shares[event.id] != nil || member.skipped[event.id] != nil ? member.id : nil
             }.sorted()
-        } else if let duplicate = logs.values.first(where: {
-            $0.userID == user && !deleted.contains($0.id) && $0.utcMinuteEpoch == event.utcMinuteEpoch
-        }) {
+        } else if let duplicate = activeLogIDsByMinute[user]?[event.utcMinuteEpoch] {
             return LogSubmissionResult(
-                logID: event.id, personalRecorded: false, duplicateOfExistingLogID: duplicate.id, targetOutcomes: []
+                logID: event.id, personalRecorded: false, duplicateOfExistingLogID: duplicate, targetOutcomes: []
             )
         } else {
             logs[event.id] = event
+            activeLogIDsByMinute[user, default: [:]][event.utcMinuteEpoch] = event.id
+            latchPersonalAchievements(for: user)
         }
         var seen = Set<UUID>()
         let outcomes = targets.filter { seen.insert($0).inserted }.compactMap {
@@ -616,22 +636,42 @@ public actor LocalMultiUserServer {
         return outcome(.shared, opened: opened)
     }
 
+    // Latch on submission, even when a delete arrives before the next fetch.
+    private func latchPersonalAchievements(for user: UUID) {
+        var record = personalCelebrations[user] ?? .init()
+        guard !record.hasCelebratedA02 else { return }
+        let threshold = record.hasCelebratedA01 ? GridConstants.weeklyCellCount : GridConstants.dailyCellCount
+        guard let ids = activeLogIDsByMinute[user]?.values, ids.count >= threshold else { return }
+        let active = ids.compactMap { logs[$0] }
+        if !record.hasCelebratedA01 {
+            record.hasCelebratedA01 = Set(active.map(\.dailyIndex)).count == GridConstants.dailyCellCount
+        }
+        if active.count >= GridConstants.weeklyCellCount {
+            record.hasCelebratedA02 = Set(active.map(\.weeklyIndex)).count == GridConstants.weeklyCellCount
+        }
+        personalCelebrations[user] = record
+    }
+
     func fetchMyPersonalState(_ storage: SessionStorage) throws -> RemotePersonalState {
         let user = try caller(storage)
-        let active = logs.values
-            .filter { $0.userID == user && !$0.isDeleted && !deleted.contains($0.id) }
+        let active = activeLogIDsByMinute[user, default: [:]].values
+            .compactMap { logs[$0] }
             .sorted { $0.occurredAtUTC > $1.occurredAtUTC }
-        let snapshot = GridEngine.compute(events: active)
         return RemotePersonalState(
             events: active,
-            celebrationRecord: snapshot.updatedCelebrationRecord
+            celebrationRecord: personalCelebrations[user] ?? .init()
         )
     }
 
     func deleteLog(_ storage: SessionStorage, logID: UUID) throws {
         let user = try caller(storage)
-        guard logs[logID]?.userID == user else { throw BackendError.forbidden }
+        guard let log = logs[logID] else {
+            cancelledLogIDs[user, default: []].insert(logID)
+            return
+        }
+        guard log.userID == user else { throw BackendError.forbidden }
         guard deleted.insert(logID).inserted else { return }
+        activeLogIDsByMinute[user]?.removeValue(forKey: log.utcMinuteEpoch)
         for member in memberships.values where member.skipped[logID] != nil {
             memberships[member.id]?.skipped.removeValue(forKey: logID)
         }

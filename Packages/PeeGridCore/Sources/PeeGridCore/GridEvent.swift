@@ -55,13 +55,25 @@ public struct GridEvent: Identifiable, Sendable, Equatable, Hashable {
     }
 
     public var utcMinuteEpoch: Int64 {
-        Int64(floor(occurredAtUTC.timeIntervalSince1970 / 60.0))
+        Int64(exactly: floor(occurredAtUTC.timeIntervalSince1970 / 60.0)) ?? .min
     }
 
     public var hasValidLocalComponents: Bool {
-        (0..<GridConstants.daysPerWeek).contains(localWeekday)
-            && (0..<GridConstants.hoursPerDay).contains(localHour)
-            && (0..<GridConstants.minutesPerHour).contains(localMinute)
+        guard occurredAtUTC.timeIntervalSince1970.isFinite,
+              (-50_400...50_400).contains(utcOffsetSeconds),
+              (1900...2100).contains(localYear),
+              (1...64).contains(timeZoneIdentifier.unicodeScalars.count),
+              timeZoneIdentifier.rangeOfCharacter(from: .controlCharacters) == nil else { return false }
+
+        // Derive a real Gregorian date from the recorded offset, independent of current zone rules.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let local = occurredAtUTC.addingTimeInterval(Double(utcOffsetSeconds))
+        guard local > .distantPast, local < .distantFuture else { return false }
+        let parts = calendar.dateComponents([.year, .month, .day, .weekday, .hour, .minute], from: local)
+        guard let weekday = parts.weekday else { return false }
+        return parts.year == localYear && parts.month == localMonth && parts.day == localDay
+            && (weekday + 5) % 7 == localWeekday && parts.hour == localHour && parts.minute == localMinute
     }
 
     public var dailyIndex: Int {

@@ -36,7 +36,7 @@ struct SharedGridDetailView: View {
                 )
             } else if isLoading {
                 ProgressView()
-                    .tint(PeeGridTheme.accent)
+                    .tint(PeeGridTheme.accentText(for: colorScheme))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(PeeGridTheme.background(for: colorScheme))
             } else {
@@ -45,6 +45,8 @@ struct SharedGridDetailView: View {
                     systemImage: "wifi.slash",
                     description: Text("Bağlantını kontrol edip tekrar dene.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(PeeGridTheme.background(for: colorScheme))
             }
         }
         .navigationTitle(detail?.summary.name ?? summary.name)
@@ -55,6 +57,9 @@ struct SharedGridDetailView: View {
                     showSettings = true
                 } label: {
                     Image(systemName: "gearshape")
+                        .foregroundStyle(PeeGridTheme.accentText(for: colorScheme))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .accessibilityLabel("Tablo ayarları")
             }
@@ -106,12 +111,16 @@ private struct SharedMinuteBreakdownSheet: View {
     let isLoading: Bool
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         NavigationStack {
             Group {
                 if isLoading {
                     ProgressView()
+                        .tint(PeeGridTheme.accentText(for: colorScheme))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(PeeGridTheme.background(for: colorScheme))
                 } else if let breakdown {
                     List {
                         Section {
@@ -122,12 +131,14 @@ private struct SharedMinuteBreakdownSheet: View {
                                     .font(.headline)
                                     .monospacedDigit()
                             }
+                            .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                         }
 
                         Section("Katkılar") {
                             if breakdown.contributors.isEmpty && breakdown.retainedFormerMembersCount == 0 {
                                 Text("Bu hücre henüz boş.")
                                     .foregroundStyle(.secondary)
+                                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                             } else {
                                 ForEach(breakdown.contributors) { contributor in
                                     HStack {
@@ -137,6 +148,7 @@ private struct SharedMinuteBreakdownSheet: View {
                                             .monospacedDigit()
                                             .foregroundStyle(.secondary)
                                     }
+                                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                                 }
                                 if breakdown.retainedFormerMembersCount > 0 {
                                     HStack {
@@ -147,12 +159,17 @@ private struct SharedMinuteBreakdownSheet: View {
                                             .monospacedDigit()
                                             .foregroundStyle(.secondary)
                                     }
+                                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                                 }
                             }
                         }
                     }
+                    .scrollContentBackground(.hidden)
+                    .background(PeeGridTheme.background(for: colorScheme))
                 } else {
                     ContentUnavailableView("Veri alınamadı", systemImage: "exclamationmark.circle")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(PeeGridTheme.background(for: colorScheme))
                 }
             }
             .navigationTitle("\(PeeGridFormatting.weekdayShort(target.weekday)) · \(PeeGridFormatting.time(hour: target.hour, minute: target.minute))")

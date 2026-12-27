@@ -32,6 +32,7 @@ struct RootTabView: View {
                 .tag(Tab.profile)
         }
         .tint(PeeGridTheme.tabTint(for: colorScheme))
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .sheet(item: $appState.activeCelebration) { code in
             CelebrationSheet(code: code, isShared: false) {
                 appState.dismissCelebration()

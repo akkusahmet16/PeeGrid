@@ -40,13 +40,26 @@ public final class SyncOutboxModel {
         self.createdAtUTC = createdAtUTC
     }
 
+    public var decodedAction: SyncOutboxAction? {
+        SyncOutboxAction(rawValue: actionRaw)
+    }
+
+    public var decodedTargetMembershipIDs: [UUID]? {
+        Self.decodeUUIDsStrictly(targetMembershipIDsJSON)
+    }
+
+    public var isMalformed: Bool {
+        guard let action = decodedAction else { return true }
+        return action == .upload && decodedTargetMembershipIDs == nil
+    }
+
     public var action: SyncOutboxAction {
-        get { SyncOutboxAction(rawValue: actionRaw) ?? .upload }
+        get { decodedAction ?? .upload }
         set { actionRaw = newValue.rawValue }
     }
 
     public var targetMembershipIDs: [UUID] {
-        get { Self.decodeUUIDs(targetMembershipIDsJSON) }
+        get { decodedTargetMembershipIDs ?? [] }
         set { targetMembershipIDsJSON = Self.encodeUUIDs(newValue) }
     }
 
@@ -58,12 +71,20 @@ public final class SyncOutboxModel {
         return text
     }
 
-    private static func decodeUUIDs(_ json: String) -> [UUID] {
+    private static func decodeUUIDsStrictly(_ json: String) -> [UUID]? {
         guard let data = json.data(using: .utf8),
               let strings = try? JSONDecoder().decode([String].self, from: data) else {
-            return []
+            return nil
         }
-        return strings.compactMap(UUID.init(uuidString:))
+        var result: [UUID] = []
+        result.reserveCapacity(strings.count)
+        for string in strings {
+            guard let id = UUID(uuidString: string) else {
+                return nil
+            }
+            result.append(id)
+        }
+        return result
     }
 }
 
@@ -77,6 +98,31 @@ public struct PendingOutboxJob: Sendable, Equatable, Identifiable {
     public let uploadStarted: Bool
     public let lastError: String?
     public let createdAtUTC: Date
+    public let isMalformed: Bool
+
+    public init(
+        id: UUID,
+        eventID: UUID,
+        ownerUserID: UUID,
+        action: SyncOutboxAction,
+        targetMembershipIDs: [UUID],
+        attemptCount: Int,
+        uploadStarted: Bool,
+        lastError: String?,
+        createdAtUTC: Date,
+        isMalformed: Bool = false
+    ) {
+        self.id = id
+        self.eventID = eventID
+        self.ownerUserID = ownerUserID
+        self.action = action
+        self.targetMembershipIDs = targetMembershipIDs
+        self.attemptCount = attemptCount
+        self.uploadStarted = uploadStarted
+        self.lastError = lastError
+        self.createdAtUTC = createdAtUTC
+        self.isMalformed = isMalformed
+    }
 
     public init(model: SyncOutboxModel) {
         self.id = model.jobID
@@ -88,5 +134,6 @@ public struct PendingOutboxJob: Sendable, Equatable, Identifiable {
         self.uploadStarted = model.uploadStarted
         self.lastError = model.lastError
         self.createdAtUTC = model.createdAtUTC
+        self.isMalformed = model.isMalformed
     }
 }

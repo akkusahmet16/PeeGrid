@@ -381,7 +381,81 @@ public final class LocalPeeStore {
             predicate: #Predicate { $0.id == targetEventID && $0.userID == owner }
         )
         if let log = try context.fetch(logDescriptor).first {
-            log.syncStatus = newLogStatus
+            // Do not let an in-flight upload completion overwrite a pending deletion.
+            let deleteAction = SyncOutboxAction.delete.rawValue
+            let pendingDeleteDescriptor = FetchDescriptor<SyncOutboxModel>(
+                predicate: #Predicate {
+                    $0.eventID == targetEventID && $0.ownerUserID == owner && $0.actionRaw == deleteAction
+                }
+            )
+            let hasPendingDelete = (try? context.fetchCount(pendingDeleteDescriptor)) ?? 0 > 0
+            if !(log.deletedAtUTC != nil && newLogStatus == .synced && hasPendingDelete) {
+                log.syncStatus = newLogStatus
+            }
+        }
+
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// Retires an upload job rejected with `log_id_deleted` and tombstones the local event atomically.
+    public func retireCancelledUpload(jobID: UUID, eventID: UUID, now: Date = Date()) throws {
+        let targetJobID = jobID
+        let targetEventID = eventID
+        let owner = localUserID
+
+        let jobDescriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.jobID == targetJobID && $0.ownerUserID == owner }
+        )
+        if let job = try context.fetch(jobDescriptor).first {
+            context.delete(job)
+        }
+
+        let logDescriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.id == targetEventID && $0.userID == owner }
+        )
+        if let log = try context.fetch(logDescriptor).first {
+            log.deletedAtUTC = log.deletedAtUTC ?? now
+            log.syncStatus = .localOnly
+        }
+
+        do {
+            let _ = try stageCelebrationUpdatesAndComputeBundle(now: now)
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// Removes a duplicate upload job and frees the losing local UTC minute so the canonical server event can merge.
+    public func reconcileDuplicateLog(
+        rejectedLocalID: UUID,
+        canonicalServerID: UUID,
+        jobID: UUID
+    ) throws {
+        let targetJobID = jobID
+        let targetLocalID = rejectedLocalID
+        let owner = localUserID
+
+        let jobDescriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.jobID == targetJobID && $0.ownerUserID == owner }
+        )
+        if let job = try context.fetch(jobDescriptor).first {
+            context.delete(job)
+        }
+
+        if rejectedLocalID != canonicalServerID {
+            let logDescriptor = FetchDescriptor<PeeLogModel>(
+                predicate: #Predicate { $0.id == targetLocalID && $0.userID == owner }
+            )
+            if let localLog = try context.fetch(logDescriptor).first {
+                context.delete(localLog)
+            }
         }
 
         do {
@@ -499,7 +573,7 @@ public final class LocalPeeStore {
     }
 
     /// Merges active personal logs and celebration latches pulled from the server.
-    /// Skips records owned by other users, locally pending deletions, and conflicting local UTC minutes.
+    /// Reconciles remote deletions for previously synced logs, while preserving pending uploads and deletes.
     public func mergeRemotePersonalState(_ remote: RemotePersonalState, now: Date = Date()) throws -> StoreSnapshotBundle {
         let owner = localUserID
         do {
@@ -508,15 +582,47 @@ public final class LocalPeeStore {
             )
             let existingLogs = try context.fetch(existingLogDescriptor)
             var existingIDs = Set(existingLogs.map(\.id))
-            var occupiedActiveMinutes = Set(existingLogs.filter { $0.deletedAtUTC == nil }.map(\.utcMinuteEpoch))
 
-            let deleteAction = SyncOutboxAction.delete.rawValue
-            let pendingDeleteDescriptor = FetchDescriptor<SyncOutboxModel>(
-                predicate: #Predicate { $0.ownerUserID == owner && $0.actionRaw == deleteAction }
+            let outboxDescriptor = FetchDescriptor<SyncOutboxModel>(
+                predicate: #Predicate { $0.ownerUserID == owner }
             )
-            let pendingDeleteIDs = Set(try context.fetch(pendingDeleteDescriptor).map(\.eventID))
+            let outboxJobs = try context.fetch(outboxDescriptor)
+            let pendingDeleteIDs = Set(outboxJobs.filter { $0.decodedAction == .delete }.map(\.eventID))
+            let pendingUploadIDs = Set(outboxJobs.filter { $0.decodedAction == .upload }.map(\.eventID))
+            let validRemoteEvents = remote.events.filter {
+                $0.userID == owner && !$0.isDeleted && $0.hasValidLocalComponents
+            }
+            let remoteIDs = Set(validRemoteEvents.map(\.id))
 
-            for event in remote.events where event.userID == owner && !event.isDeleted && event.hasValidLocalComponents {
+            // Propagate deletions performed on another device for previously synced records.
+            var occupiedActiveMinutes: Set<Int64> = []
+            for log in existingLogs {
+                if log.deletedAtUTC != nil {
+                    // Recover a synced log only if an authoritative server snapshot still holds it active
+                    // and there is no local pending deletion for it.
+                    if log.syncStatus == .synced && remoteIDs.contains(log.id) && !pendingDeleteIDs.contains(log.id) {
+                        log.deletedAtUTC = nil
+                        occupiedActiveMinutes.insert(log.utcMinuteEpoch)
+                    }
+                    continue
+                }
+                if log.syncStatus == .synced && !remoteIDs.contains(log.id) && !pendingUploadIDs.contains(log.id) {
+                    log.deletedAtUTC = now
+                    continue
+                }
+                if log.syncStatus == .pendingUpload && remoteIDs.contains(log.id) {
+                    let matchingUploads = outboxJobs.filter { $0.decodedAction == .upload && $0.eventID == log.id }
+                    if !matchingUploads.isEmpty && matchingUploads.allSatisfy({ !$0.uploadStarted }) {
+                        for job in matchingUploads {
+                            context.delete(job)
+                        }
+                        log.syncStatus = .synced
+                    }
+                }
+                occupiedActiveMinutes.insert(log.utcMinuteEpoch)
+            }
+
+            for event in validRemoteEvents {
                 if pendingDeleteIDs.contains(event.id) || existingIDs.contains(event.id) {
                     continue
                 }
@@ -547,8 +653,9 @@ public final class LocalPeeStore {
                 }
             }
 
+            let bundle = try stageCelebrationUpdatesAndComputeBundle(now: now)
             try context.save()
-            return try loadSnapshotBundle()
+            return bundle
         } catch {
             context.rollback()
             throw error

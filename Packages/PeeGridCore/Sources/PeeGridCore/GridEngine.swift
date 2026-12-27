@@ -8,6 +8,12 @@ public enum EventValidationError: Error, Sendable, Equatable {
 }
 
 public enum GridEngine: Sendable, Equatable {
+    // Both operands are nonnegative cell counts.
+    static func saturatingAdd(_ lhs: Int, _ rhs: Int) -> Int {
+        let (sum, overflow) = lhs.addingReportingOverflow(rhs)
+        return overflow ? .max : sum
+    }
+
     private struct UserMinute: Hashable {
         let userID: UUID
         let minute: Int64
@@ -54,7 +60,7 @@ public enum GridEngine: Sendable, Equatable {
             weekly[event.weeklyIndex] += 1
         }
         for (index, count) in retainedWeeklyCounts where weekly.indices.contains(index) && count > 0 {
-            weekly[index] += count
+            weekly[index] = saturatingAdd(weekly[index], count)
         }
 
         return snapshot(fromWeeklyIntensities: weekly, celebrationRecord: celebrationRecord)
@@ -69,10 +75,10 @@ public enum GridEngine: Sendable, Equatable {
     ) -> GridSnapshot {
         var weekly = [Int](repeating: 0, count: GridConstants.weeklyCellCount)
         for (index, count) in activeWeeklyCounts where weekly.indices.contains(index) && count > 0 {
-            weekly[index] += count
+            weekly[index] = saturatingAdd(weekly[index], count)
         }
         for (index, count) in retainedWeeklyCounts where weekly.indices.contains(index) && count > 0 {
-            weekly[index] += count
+            weekly[index] = saturatingAdd(weekly[index], count)
         }
         return snapshot(fromWeeklyIntensities: weekly, celebrationRecord: celebrationRecord)
     }
@@ -85,9 +91,10 @@ public enum GridEngine: Sendable, Equatable {
         var weeklyFilled = 0
         var total = 0
         for (index, count) in weekly.enumerated() where count > 0 {
-            daily[index % GridConstants.dailyCellCount] += count
+            let minute = index % GridConstants.dailyCellCount
+            daily[minute] = saturatingAdd(daily[minute], count)
             weeklyFilled += 1
-            total += count
+            total = saturatingAdd(total, count)
         }
         let dailyFilled = daily.count(where: { $0 > 0 })
         let a01 = achievement(

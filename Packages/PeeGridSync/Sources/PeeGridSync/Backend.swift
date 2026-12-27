@@ -2,6 +2,7 @@ import Foundation
 import PeeGridCore
 
 public enum BackendError: Error, Sendable, Equatable {
+    case localCleanupFailed
     case unauthenticated
     case invalidCredentials
     case emailAlreadyInUse
@@ -46,6 +47,13 @@ public protocol SessionStorage: Sendable {
     func load() -> AuthSession?
     func save(_ session: AuthSession) throws
     func clear() throws
+}
+
+extension SessionStorage {
+    func clearForAccountExit() throws {
+        do { try clear() }
+        catch { throw BackendError.localCleanupFailed }
+    }
 }
 
 public final class InMemorySessionStorage: SessionStorage, @unchecked Sendable {

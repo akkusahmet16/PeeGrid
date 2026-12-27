@@ -48,14 +48,14 @@ public final class KeychainSessionStorage: SessionStorage, @unchecked Sendable {
 
         let attributes: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
 
         let updateStatus = SecItemUpdate(matchQuery as CFDictionary, attributes as CFDictionary)
         if updateStatus == errSecItemNotFound {
             var insertQuery = matchQuery
             insertQuery[kSecValueData as String] = data
-            insertQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            insertQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             let addStatus = SecItemAdd(insertQuery as CFDictionary, nil)
             guard addStatus == errSecSuccess else {
                 throw KeychainError.osStatus(addStatus)

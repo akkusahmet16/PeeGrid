@@ -4,6 +4,7 @@ import SwiftUI
 struct ManualEntrySheet: View {
     @Bindable var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     private static var utcCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -80,6 +81,7 @@ struct ManualEntrySheet: View {
                     .environment(\.calendar, Self.utcCalendar)
                     .environment(\.timeZone, .gmt)
                     .environment(\.locale, PeeGridFormatting.turkishLocale)
+                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
 
                     DatePicker(
                         "Saat",
@@ -89,6 +91,7 @@ struct ManualEntrySheet: View {
                     .environment(\.calendar, Self.utcCalendar)
                     .environment(\.timeZone, .gmt)
                     .environment(\.locale, PeeGridFormatting.turkishLocale)
+                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                 }
 
                 Section("Saat dilimi") {
@@ -104,10 +107,12 @@ struct ManualEntrySheet: View {
                                 .lineLimit(1)
                         }
                     }
+                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                 }
 
                 Section {
                     resolutionBanner
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                 }
 
                 if let inlineFeedback {
@@ -115,9 +120,12 @@ struct ManualEntrySheet: View {
                         Label(inlineFeedback, systemImage: "exclamationmark.circle.fill")
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(.orange)
+                            .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(PeeGridTheme.background(for: colorScheme))
             .navigationTitle("Geçmiş kayıt ekle")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: selectedWallDate) { _, _ in
@@ -166,7 +174,7 @@ struct ManualEntrySheet: View {
                 }
             } icon: {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(PeeGridTheme.accent)
+                    .foregroundStyle(PeeGridTheme.accentText(for: colorScheme))
             }
 
         case .ambiguous(let candidates):
@@ -258,6 +266,7 @@ struct ManualEntrySheet: View {
 private struct TimeZonePickerSheet: View {
     @Binding var selectedIdentifier: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var query = ""
 
     private static let priorityZones = [
@@ -295,12 +304,15 @@ private struct TimeZonePickerSheet: View {
                         Spacer()
                         if identifier == selectedIdentifier {
                             Image(systemName: "checkmark")
-                                .foregroundStyle(PeeGridTheme.accent)
+                                .foregroundStyle(PeeGridTheme.accentText(for: colorScheme))
                                 .fontWeight(.semibold)
                         }
                     }
                 }
+                .listRowBackground(PeeGridTheme.surface(for: colorScheme))
             }
+            .scrollContentBackground(.hidden)
+            .background(PeeGridTheme.background(for: colorScheme))
             .searchable(text: $query, prompt: "Saat dilimi ara")
             .navigationTitle("Saat dilimi")
             .navigationBarTitleDisplayMode(.inline)

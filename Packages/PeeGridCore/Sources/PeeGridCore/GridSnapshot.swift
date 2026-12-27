@@ -77,7 +77,7 @@ public struct GridSnapshot: Sendable, Equatable {
             weekday: weekday,
             hour: hour,
             filledMinutes: minutes.count(where: { $0 > 0 }),
-            totalIntensity: minutes.reduce(0, +)
+            totalIntensity: minutes.reduce(0, GridEngine.saturatingAdd)
         )
     }
 

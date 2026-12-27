@@ -49,7 +49,7 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
                  .cannotFindHost, .dnsLookupFailed:
                 throw BackendError.networkUnavailable
             case .cancelled: throw CancellationError()
-            default: throw BackendError.serverError(error.localizedDescription)
+            default: throw BackendError.serverError("transport_error")
             }
         }
     }
@@ -77,7 +77,13 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         case "owner_must_transfer_or_delete": return .ownerMustTransferOrDeleteFirst
         case "username_taken": return .usernameTaken
         case "invalid_username": return .invalidUsername
-        case "unauthenticated": return .unauthenticated
+        case "unauthenticated", "unauthorized": return .unauthenticated
+        case "invalid_grid_name", "already_member_or_invited", "too_many_targets", "too_many_invitees",
+             "future_timestamp", "invalid_timestamp", "invalid_local_components", "log_id_deleted",
+             "invalid_weekly_index", "collision":
+            return .conflict(reason)
+        case "account_data_delete_failed", "auth_delete_failed", "server_misconfigured", "method_not_allowed":
+            return .serverError(reason)
         case "forbidden": return .forbidden
         case "not_found": return .notFound
         default: break
@@ -89,8 +95,8 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         case 401: return .unauthenticated
         case 403: return .forbidden
         case 404: return .notFound
-        case 409: return .conflict(message)
-        default: return code == "P0001" ? .conflict(message) : .serverError(message)
+        case 409: return .conflict("conflict")
+        default: return code == "P0001" ? .conflict("conflict") : .serverError("HTTP \(status)")
         }
     }
 
@@ -108,7 +114,7 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         do {
             return try decoder.decode(T.self, from: data.isEmpty ? Data("null".utf8) : data)
         } catch {
-            throw BackendError.serverError("Invalid response for \(T.self): \(error)")
+            throw BackendError.serverError("invalid_response")
         }
     }
 
@@ -146,6 +152,16 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         )
     }
 
+    // Refresh tasks can be shared by an ordinary RPC and an account exit.
+    // Let each caller classify a failed clear in its own context.
+    private struct RejectedSessionClearFailed: Error {}
+
+    private func discardRejectedSession(_ session: AuthSession) throws {
+        guard storage.load()?.accessToken == session.accessToken else { return }
+        do { try storage.clear() }
+        catch { throw RejectedSessionClearFailed() }
+    }
+
     private func refresh(_ old: AuthSession) async throws -> AuthSession {
         guard let current = storage.load(), current.userID == old.userID else { throw BackendError.unauthenticated }
         if current.accessToken != old.accessToken { return current }
@@ -163,7 +179,7 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
                 try storage.save(next)
                 return next
             } catch BackendError.unauthenticated {
-                if storage.load()?.accessToken == old.accessToken { try storage.clear() }
+                try discardRejectedSession(old)
                 throw BackendError.unauthenticated
             }
         }
@@ -180,7 +196,15 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         return session
     }
 
-    private func authorized(_ request: URLRequest) async throws -> Data {
+    private func authorized(_ request: URLRequest, accountExit: Bool = false) async throws -> Data {
+        do {
+            return try await sendWithRefresh(request)
+        } catch is RejectedSessionClearFailed {
+            throw accountExit ? BackendError.localCleanupFailed : BackendError.unauthenticated
+        }
+    }
+
+    private func sendWithRefresh(_ request: URLRequest) async throws -> Data {
         let session = try await validSession()
         do {
             return try await send(request, bearer: session.accessToken)
@@ -189,7 +213,7 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
             do {
                 return try await send(request, bearer: next.accessToken)
             } catch BackendError.unauthenticated {
-                if storage.load()?.accessToken == next.accessToken { try storage.clear() }
+                try discardRejectedSession(next)
                 throw BackendError.unauthenticated
             }
         }
@@ -206,26 +230,36 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         }
     }
 
+    private func validateUsername(_ username: String) throws {
+        guard username.wholeMatch(of: /^[a-z0-9_]{3,24}$/) != nil else { throw BackendError.invalidUsername }
+    }
+
+    private func finishSignUp(_ session: AuthSession, username: String) async throws -> AuthSession {
+        let setup = try request("/rest/v1/rpc/upsert_my_profile", ["p_username": username])
+        let profile: UserProfile = try decode(await send(setup, bearer: session.accessToken))
+        guard profile.id == session.userID else { throw BackendError.unauthenticated }
+        var completed = session
+        completed.username = profile.username
+        try storage.save(completed)
+        return completed
+    }
+
     public func signUp(email: String, password: String, username: String) async throws -> AuthSession {
+        try validateUsername(username)
         let request = try request("/auth/v1/signup", ["email": email, "password": password])
         let session = try await token(request, email: email)
-        try storage.save(session)
-        _ = try await updateUsername(username)
-        guard let result = storage.load(), result.userID == session.userID else { throw BackendError.unauthenticated }
-        return result
+        return try await finishSignUp(session, username: username)
     }
 
     public func verifySignUpOTP(email: String, code: String, username: String) async throws -> AuthSession {
+        try validateUsername(username)
         let verify = try request("/auth/v1/verify", [
             "email": email,
             "token": code,
             "type": "signup"
         ])
         let session = try await token(verify, email: email)
-        try storage.save(session)
-        _ = try await updateUsername(username)
-        guard let result = storage.load(), result.userID == session.userID else { throw BackendError.unauthenticated }
-        return result
+        return try await finishSignUp(session, username: username)
     }
 
     public func resendSignUpOTP(email: String) async throws {
@@ -238,12 +272,14 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
 
     public func signIn(email: String, password: String) async throws -> AuthSession {
         let login = try request("/auth/v1/token?grant_type=password", ["email": email, "password": password])
-        let session = try await token(login, email: email)
-        try storage.save(session)
+        var session = try await token(login, email: email)
         let profile = try request("/rest/v1/profiles?id=eq.\(session.userID)&select=username")
         struct Row: Decodable { let username: String }
-        let rows: [Row] = try decode(await authorized(profile))
-        return try saveUsername(rows.first?.username, for: session.userID)
+        let rows: [Row] = try decode(await send(profile, bearer: session.accessToken))
+        guard let row = rows.first else { throw BackendError.notFound }
+        session.username = row.username
+        try storage.save(session)
+        return session
     }
 
     private func saveUsername(_ username: String?, for id: UUID) throws -> AuthSession {
@@ -254,14 +290,20 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
     }
 
     public func signOut() async throws {
-        guard let user = storage.load()?.userID else { return }
-        do {
-            _ = try await authorized(request("/auth/v1/logout", [:]))
-        } catch {
-            if storage.load()?.userID == user { try storage.clear() }
-            throw error
+        let user = storage.load()?.userID
+        var remoteError: Error?
+        if user != nil {
+            do {
+                _ = try await authorized(request("/auth/v1/logout", [:]), accountExit: true)
+            } catch BackendError.localCleanupFailed {
+                throw BackendError.localCleanupFailed
+            } catch {
+                remoteError = error
+            }
         }
-        if storage.load()?.userID == user { try storage.clear() }
+        // A login on another account may have completed during the request.
+        if storage.load()?.userID == user { try storage.clearForAccountExit() }
+        if let remoteError { throw remoteError }
     }
 
     // MARK: PostgREST
@@ -390,8 +432,8 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
 
     public func deleteMyAccount() async throws {
         let user = storage.load()?.userID
-        _ = try await authorized(request("/functions/v1/delete-account", [:]))
-        if storage.load()?.userID == user { try storage.clear() }
+        _ = try await authorized(request("/functions/v1/delete-account", [:]), accountExit: true)
+        if storage.load()?.userID == user { try storage.clearForAccountExit() }
     }
 
     public func fetchMyPersonalState() async throws -> RemotePersonalState {

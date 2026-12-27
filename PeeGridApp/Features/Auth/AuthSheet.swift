@@ -24,14 +24,18 @@ struct AuthSheet: View {
         var id: String { rawValue }
     }
 
+    private var isSignUpUsernameValid: Bool {
+        let handle = username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return handle.wholeMatch(of: /^[a-z0-9_]{3,24}$/) != nil
+    }
+
     private var canSubmit: Bool {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEmail.isEmpty, trimmedEmail.contains("@"), password.count >= 6 else {
             return false
         }
         if mode == .signUp {
-            let handle = username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return handle.count >= 3 && handle.count <= 24
+            return isSignUpUsernameValid
         }
         return true
     }
@@ -99,6 +103,11 @@ struct AuthSheet: View {
                 TextField("Kullanıcı adı (örn. ahmet_16)", text: $username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                if !username.isEmpty && !isSignUpUsernameValid {
+                    Text("Kullanıcı adı 3–24 karakter olmalı: yalnızca a–z, 0–9 ve _.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
         }
 

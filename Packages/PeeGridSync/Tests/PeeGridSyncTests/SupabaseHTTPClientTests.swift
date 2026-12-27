@@ -3,6 +3,14 @@ import PeeGridCore
 import PeeGridSync
 import XCTest
 
+struct FailingClearStorage: SessionStorage {
+    private struct Failure: Error {}
+    let base = InMemorySessionStorage()
+    func save(_ session: AuthSession) throws { try base.save(session) }
+    func load() -> AuthSession? { base.load() }
+    func clear() throws { throw Failure() }
+}
+
 private struct Reply: Sendable {
     let status: Int
     let json: String
@@ -89,7 +97,7 @@ final class SupabaseHTTPClientTests: XCTestCase {
     private let storage = InMemorySessionStorage()
     private let email = "ece@example.test"
 
-    private func client(_ replies: Reply...) -> (SupabaseHTTPClient, Script) {
+    private func client(_ replies: Reply..., using customStorage: SessionStorage? = nil) -> (SupabaseHTTPClient, Script) {
         let host = UUID().uuidString.lowercased() + ".test"
         let script = Script(replies)
         StubProtocol.register(host: host) { script.respond($0) }
@@ -98,7 +106,7 @@ final class SupabaseHTTPClientTests: XCTestCase {
         config.protocolClasses = [StubProtocol.self]
         return (SupabaseHTTPClient(
             configuration: .init(url: URL(string: "https://" + host)!, publishableKey: "test-publishable"),
-            sessionStorage: storage, urlSession: URLSession(configuration: config)
+            sessionStorage: customStorage ?? storage, urlSession: URLSession(configuration: config)
         ), script)
     }
 
@@ -128,7 +136,7 @@ final class SupabaseHTTPClientTests: XCTestCase {
 
     func testSignUpCreatesProfileWithBearerAndPersistsUsername() async throws {
         let (api, script) = client(token, Reply(#"{"id":"\#(id)","username":"ece"}"#))
-        let session = try await api.signUp(email: email, password: "test", username: "Ece")
+        let session = try await api.signUp(email: email, password: "test", username: "ece")
         XCTAssertEqual(session.username, "ece")
         XCTAssertEqual(session, storage.load())
         let requests = script.requests
@@ -136,7 +144,7 @@ final class SupabaseHTTPClientTests: XCTestCase {
         check(requests[0], "/auth/v1/signup")
         XCTAssertEqual(try body(requests[0]), ["email": email, "password": "test"])
         check(requests[1], "/rest/v1/rpc/upsert_my_profile", bearer: "new")
-        XCTAssertEqual(try body(requests[1]), ["p_username": "Ece"])
+        XCTAssertEqual(try body(requests[1]), ["p_username": "ece"])
     }
 
     func testSignUpRequiresEmailConfirmation() async throws {
@@ -158,14 +166,14 @@ final class SupabaseHTTPClientTests: XCTestCase {
             Reply("{}"),
             Reply(#"{"error_code":"otp_expired","msg":"Token has expired or is invalid"}"#, status: 403)
         )
-        let session = try await api.verifySignUpOTP(email: email, code: "12345678", username: "Ece")
+        let session = try await api.verifySignUpOTP(email: email, code: "12345678", username: "ece")
         XCTAssertEqual(session.username, "ece")
         XCTAssertEqual(storage.load(), session)
 
         try await api.resendSignUpOTP(email: email)
 
         do {
-            _ = try await api.verifySignUpOTP(email: email, code: "00000000", username: "Ece")
+            _ = try await api.verifySignUpOTP(email: email, code: "00000000", username: "ece")
             XCTFail("Expected invalidVerificationCode")
         } catch BackendError.invalidVerificationCode {
             // Expected mapping.
@@ -537,5 +545,108 @@ final class SupabaseHTTPClientTests: XCTestCase {
         XCTAssertEqual(state.events[0].localMinute, 37)
         XCTAssertEqual(state.celebrationRecord, AchievementCelebrationRecord(hasCelebratedA01: true, hasCelebratedA02: false))
         check(script.requests[0], "/rest/v1/rpc/list_my_personal_state", bearer: "old")
+    }
+
+    private func expectError(
+        _ expected: BackendError, file: StaticString = #filePath, line: UInt = #line,
+        _ operation: () async throws -> Void
+    ) async {
+        do {
+            try await operation()
+            XCTFail("Expected \(expected)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? BackendError, expected, file: file, line: line)
+        }
+    }
+
+    func testInvalidUsernameNeverContactsAuth() async {
+        let (api, script) = client()
+        for name in ["ab", "Ece", " ece", "ece\n", "éce", "a-b", String(repeating: "x", count: 25)] {
+            await expectError(.invalidUsername) {
+                _ = try await api.signUp(email: email, password: "test", username: name)
+            }
+            await expectError(.invalidUsername) {
+                _ = try await api.verifySignUpOTP(email: email, code: "123456", username: name)
+            }
+        }
+        XCTAssertTrue(script.requests.isEmpty)
+        XCTAssertNil(storage.load())
+    }
+
+    func testFailedProfileRequestsLeaveStorageUntouched() async throws {
+        let taken = Reply(#"{"message":"username_taken"}"#, status: 400)
+        let (api, script) = client(token, taken, token, Reply(status: 401), token, Reply("bad"), token, Reply("[]"))
+        await expectError(.usernameTaken) {
+            _ = try await api.signUp(email: email, password: "test", username: "ece")
+        }
+        XCTAssertNil(storage.load())
+        try seed()
+        let previous = storage.load()
+        await expectError(.unauthenticated) {
+            _ = try await api.verifySignUpOTP(email: email, code: "123456", username: "ece")
+        }
+        XCTAssertEqual(storage.load(), previous)
+        await expectError(.serverError("invalid_response")) {
+            _ = try await api.signIn(email: email, password: "test")
+        }
+        XCTAssertEqual(storage.load(), previous)
+        await expectError(.notFound) {
+            _ = try await api.signIn(email: email, password: "test")
+        }
+        XCTAssertEqual(storage.load(), previous)
+        XCTAssertEqual(script.requests.count, 8)
+        for request in script.requests where request.url?.path.hasPrefix("/rest/") == true {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new")
+        }
+    }
+
+    func testLocalCleanupFailureTakesPriorityOnExit() async throws {
+        try seed()
+        let failing = FailingClearStorage()
+        try failing.save(XCTUnwrap(storage.load()))
+        let (api, script) = client(
+            Reply(status: 204), Reply(error: URLError(.timedOut)), Reply(#"{"deleted":true}"#), using: failing
+        )
+        await expectError(.localCleanupFailed) { try await api.signOut() }
+        await expectError(.localCleanupFailed) { try await api.signOut() }
+        await expectError(.localCleanupFailed) { try await api.deleteMyAccount() }
+        XCTAssertEqual(script.requests.count, 3)
+        XCTAssertEqual(failing.load(), storage.load())
+    }
+
+    func testClearFailureOnRejectedRefreshIsClassifiedOnlyForAccountExit() async throws {
+        try seed()
+        let failing = FailingClearStorage()
+        try failing.save(XCTUnwrap(storage.load()))
+        let denied = Reply(status: 401)
+        let (api, _) = client(denied, denied, denied, token, denied, using: failing)
+        await expectError(.unauthenticated) { _ = try await api.listMyGrids() }
+        await expectError(.localCleanupFailed) { try await api.deleteMyAccount() }
+        XCTAssertEqual(failing.load()?.accessToken, "new")
+    }
+
+    func testAllowlistedErrorsAndSanitizedFallbacks() async throws {
+        try seed()
+        for code in ["invalid_grid_name", "already_member_or_invited", "too_many_targets", "too_many_invitees",
+                     "future_timestamp", "invalid_timestamp", "invalid_local_components", "log_id_deleted"] {
+            let (api, _) = client(Reply(#"{"code":"P0001","message":"\#(code)"}"#, status: 400))
+            await expectError(.conflict(code)) { _ = try await api.listMyGrids() }
+        }
+        for (code, status) in [("account_data_delete_failed", 400), ("auth_delete_failed", 500),
+                               ("server_misconfigured", 500), ("method_not_allowed", 405)] {
+            let (api, _) = client(Reply(#"{"message":"\#(code)"}"#, status: status))
+            await expectError(.serverError(code)) { try await api.deleteMyAccount() }
+        }
+        let (api, _) = client(
+            Reply(#"{"code":"P0001","message":"private SQL error"}"#, status: 400),
+            Reply(#"{"message":"private constraint"}"#, status: 409),
+            Reply(#"{"message":"private token"}"#, status: 500),
+            Reply(#"[{"id":"private value"}]"#)
+        )
+        await expectError(.conflict("conflict")) { _ = try await api.listMyGrids() }
+        await expectError(.conflict("conflict")) { _ = try await api.listMyGrids() }
+        await expectError(.serverError("HTTP 500")) { _ = try await api.listMyGrids() }
+        await expectError(.serverError("invalid_response")) { _ = try await api.listMyGrids() }
+        XCTAssertEqual(storage.load()?.accessToken, "old")
     }
 }

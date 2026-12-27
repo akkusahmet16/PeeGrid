@@ -18,7 +18,7 @@ $$;
 grant usage on schema auth to authenticated, anon;
 grant execute on function auth.uid() to authenticated, anon;
 BOOT
-for migration in supabase/migrations/000{1,2,3,4}_*.sql; do
+for migration in supabase/migrations/000{1,2,3,4,5}_*.sql; do
   docker exec -i peegrid-ci psql -X -v ON_ERROR_STOP=1 -U postgres < "$migration" || exit 1
 done
 docker exec -i peegrid-ci psql -X -v ON_ERROR_STOP=1 -U postgres < supabase/tests/rls_and_rpc_verification.sql
@@ -72,7 +72,7 @@ select pg_temp.check_that(not exists (select from pg_policy
 select pg_temp.check_that((select array_agg(attname::text order by attnum)
     from pg_attribute where attrelid = 'public.retained_counts'::regclass and attnum > 0 and not attisdropped)
     = array['grid_id','weekly_index','count'], 'anonymous columns only');
-select pg_temp.check_that((select count(*) = 25 and bool_and(
+select pg_temp.check_that((select count(*) = 26 and bool_and(
     has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute'))
     from pg_proc where pronamespace = 'public'::regnamespace and proname in (
     'upsert_my_profile','lookup_profile_by_username','list_my_friendships','send_friend_request',
@@ -80,9 +80,17 @@ select pg_temp.check_that((select count(*) = 25 and bool_and(
     'create_grid','invite_friend_to_grid','respond_grid_invite','set_sharing_enabled','leave_or_remove_membership',
     'request_grid_ownership_transfer','list_my_ownership_transfers','cancel_grid_ownership_transfer',
     'respond_grid_ownership_transfer','delete_grid_as_sole_owner','get_grid_snapshot','get_grid_minute_details',
-    'submit_pee_log','delete_pee_log','delete_my_account_data')), 'RPC grants');
+    'submit_pee_log','delete_pee_log','delete_my_account_data','list_my_personal_state')), 'RPC grants');
 select pg_temp.check_that(not has_function_privilege('authenticated','private.is_active_grid_member(uuid)','EXECUTE')
     and not has_function_privilege('authenticated','private.is_grid_owner(uuid)','EXECUTE'), 'private helpers');
+
+select pg_temp.check_that((select relrowsecurity from pg_class where oid = 'private.cancelled_log_ids'::regclass)
+    and not has_table_privilege('authenticated','private.cancelled_log_ids','SELECT,INSERT,UPDATE,DELETE')
+    and not has_table_privilege('anon','private.cancelled_log_ids','SELECT,INSERT,UPDATE,DELETE'),
+    'cancellation fence is private');
+select pg_temp.check_that(not exists (select from pg_proc where pronamespace = 'private'::regnamespace
+    and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('anon',oid,'execute'))),
+    'no private RPC grants');
 
 select pg_temp.remember('alice',gen_random_uuid()::text);
 select pg_temp.remember('bob',gen_random_uuid()::text);
@@ -107,6 +115,48 @@ select pg_temp.check_that(public.lookup_profile_by_username('PGTEST_BOB')->>'id'
                           'exact lookup');
 select pg_temp.expect_error($q$select public.create_grid('fail',array[pg_temp.id('bob')])$q$,'forbidden');
 select pg_temp.expect_error($q$select public.create_grid('   ')$q$,'invalid_grid_name');
+select pg_temp.expect_error($q$select public.create_grid(E'Grid\n')$q$, 'invalid_grid_name');
+select pg_temp.expect_error($q$select public.create_grid('Grid',array_fill(gen_random_uuid(),array[51]))$q$,
+                            'too_many_invitees');
+select pg_temp.expect_error($q$select pg_temp.submit(gen_random_uuid(),now(),array_fill(gen_random_uuid(),array[101]))$q$,
+                            'too_many_targets');
+select pg_temp.expect_error($q$select pg_temp.submit(null,now(),'{}')$q$, 'invalid_timestamp');
+select pg_temp.expect_error($q$select pg_temp.submit(gen_random_uuid(),null,'{}')$q$, 'invalid_timestamp');
+select pg_temp.expect_error($q$select public.submit_pee_log(gen_random_uuid(),'infinity',2024,1,1,0,0,0,'UTC',0,true)$q$,
+                            'invalid_timestamp');
+select pg_temp.expect_error($q$select public.submit_pee_log(gen_random_uuid(),now(),2024,1,1,0,0,0,'UTC',0,null)$q$,
+                            'invalid_timestamp');
+
+-- Jan 1, 2024 was Monday. Change one component at a time.
+select pg_temp.expect_error(format(
+    $q$select public.submit_pee_log(gen_random_uuid(),'2024-01-01 00:00Z',%L,%L,%L,%L,%L,%L,%L,%L,true)$q$,
+    y,m,d,dow,h,mi,tz,off_s), 'invalid_local_components')
+from (values
+    (2024,2,30,0,0,0,'UTC',0),
+    (2024,1,1,1,0,0,'UTC',0),
+    (2024,1,1,0,1,0,'UTC',0),
+    (2024,1,1,0,0,1,'UTC',0),
+    (2024,1,1,0,0,0,E'UT\tC',0),
+    (2024,1,1,0,0,0,repeat('x',65),0),
+    (2024,1,1,0,0,0,null,0),
+    (2024,1,1,0,14,0,'UTC',50401),
+    (2024,1,1,0,0,0,'UTC',null),
+    (2024,1,1,null,0,0,'UTC',0)
+) as forged(y,m,d,dow,h,mi,tz,off_s);
+
+select pg_temp.remember('phantom',gen_random_uuid()::text);
+select public.delete_pee_log(pg_temp.id('phantom'));
+select public.delete_pee_log(pg_temp.id('phantom'));
+select pg_temp.expect_error($q$select pg_temp.submit(pg_temp.id('phantom'),now(),'{}')$q$, 'log_id_deleted');
+savepoint peer_upload;
+select set_config('request.jwt.claim.sub',pg_temp.id('bob')::text,true);
+select pg_temp.check_that(public.submit_pee_log(pg_temp.id('phantom'),'2023-12-31 10:00Z',
+    2024,1,1,0,0,0,'Pacific/Kiritimati',50400,true)->>'personal_recorded' = 'true','per-user fence');
+select set_config('request.jwt.claim.sub',pg_temp.id('alice')::text,true);
+select pg_temp.expect_error($q$select public.delete_pee_log(pg_temp.id('phantom'))$q$,'forbidden');
+rollback to savepoint peer_upload;
+release savepoint peer_upload;
+
 select pg_temp.check_that(public.list_my_grids() = '[]','atomic invalid invite');
 select pg_temp.remember('friend',public.send_friend_request('pgtest_bob')->>'id');
 select pg_temp.expect_error($q$select public.respond_friend_request(pg_temp.id('friend'),true)$q$,'forbidden');
@@ -382,6 +432,36 @@ select pg_temp.expect_error($q$select public.delete_grid_as_sole_owner(pg_temp.i
 select pg_temp.expect_error('select public.delete_my_account_data()','owner_must_transfer_or_delete');
 select pg_temp.check_that(jsonb_array_length(public.list_my_grids()) = 3,'owner guard atomic');
 
+-- Neither user needs a friendship row for block protection to apply.
+savepoint transfer_block;
+select pg_temp.remember('blocked',public.request_grid_ownership_transfer(pg_temp.id('a'),pg_temp.id('bob'))->>'id');
+select set_config('request.jwt.claim.sub',pg_temp.id('bob')::text,true);
+select public.block_user(pg_temp.id('alice'));
+reset role;
+select pg_temp.check_that((select status = 'cancelled' and resolved_at is not null
+    from public.ownership_transfer_requests where id = pg_temp.id('blocked')), 'block cancels transfer');
+-- Simulate a pending request left over from before migration 0005.
+update public.ownership_transfer_requests set status = 'pending', resolved_at = null where id = pg_temp.id('blocked');
+set local role authenticated;
+select pg_temp.check_that(public.list_my_ownership_transfers() = '[]','blocked incoming hidden');
+select pg_temp.expect_error($q$select public.respond_grid_ownership_transfer(pg_temp.id('blocked'),true)$q$,'forbidden');
+select set_config('request.jwt.claim.sub',pg_temp.id('alice')::text,true);
+select pg_temp.check_that(public.list_my_ownership_transfers() = '[]','blocked outgoing hidden');
+select pg_temp.expect_error($q$select public.request_grid_ownership_transfer(pg_temp.id('a'),pg_temp.id('bob'))$q$,
+                            'forbidden');
+rollback to savepoint transfer_block;
+release savepoint transfer_block;
+
+savepoint rapid_toggle;
+select public.set_sharing_enabled(pg_temp.id('mc'),false);
+select public.set_sharing_enabled(pg_temp.id('mc'),true);
+select public.set_sharing_enabled(pg_temp.id('mc'),false);
+reset role;
+select pg_temp.check_that((select count(*) >= 3 and bool_and(ended_at is not null and ended_at > started_at)
+    from public.sharing_windows where membership_id = pg_temp.id('mc')), 'rapid toggles preserve positive windows');
+rollback to savepoint rapid_toggle;
+release savepoint rapid_toggle;
+
 -- Consent is required even when both participants are active.
 select pg_temp.expect_error($q$select public.transfer_grid_ownership(pg_temp.id('a'),pg_temp.id('bob'))$q$,'42501');
 select pg_temp.remember('offer',public.request_grid_ownership_transfer(pg_temp.id('a'),pg_temp.id('bob'))->>'id');
@@ -490,6 +570,7 @@ select pg_temp.check_that(public.get_grid_snapshot(pg_temp.id('a')) @>
 reset role;
 select pg_temp.check_that(
     not exists (select from public.profiles where id = pg_temp.id('alice'))
+    and not exists (select from private.cancelled_log_ids where user_id = pg_temp.id('alice'))
     and not exists (select from public.pee_logs where user_id = pg_temp.id('alice'))
     and not exists (select from public.memberships where user_id = pg_temp.id('alice'))
     and not exists (select from public.grids where id in (pg_temp.id('b'),pg_temp.id('c')))
@@ -508,6 +589,14 @@ select pg_temp.check_that(not exists (select from public.grids where id = pg_tem
     and not exists (select from public.memberships where grid_id = pg_temp.id('a'))
     and not exists (select from public.sharing_windows where membership_id = pg_temp.id('last')),
     'sole owner cascade');
+
+-- Keep the signed subject while removing its Auth identity.
+delete from auth.users where id = pg_temp.id('alice');
+set local role authenticated;
+select set_config('request.jwt.claim.sub',pg_temp.id('alice')::text,true);
+select pg_temp.expect_error($q$select public.lookup_profile_by_username('pgtest_bob')$q$, 'unauthenticated');
+select pg_temp.expect_error('select public.list_my_grids()', '42501');
+reset role;
 
 select 'PeeGrid 03-09, RLS, friendships, ownership, celebrations and account deletion passed' as result;
 rollback;

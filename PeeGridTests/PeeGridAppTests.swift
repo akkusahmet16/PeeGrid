@@ -562,6 +562,322 @@ final class PeeGridAppTests: XCTestCase {
         XCTAssertTrue(ahmet.pendingOwnershipTransfers.isEmpty)
     }
 
+    // MARK: - Security Hardening & Edge-Case Regression Tests
+
+    private final class FailingClearSessionStorage: SessionStorage, @unchecked Sendable {
+        private let inner = InMemorySessionStorage()
+
+        func load() -> AuthSession? { inner.load() }
+        func save(_ session: AuthSession) throws { try inner.save(session) }
+        func clear() throws { throw NSError(domain: "KeychainTest", code: -1) }
+    }
+
+    private struct SubmitUnauthenticatedBackend: PeeGridBackendClient {
+        let base: any PeeGridBackendClient
+
+        func currentSession() async -> AuthSession? { await base.currentSession() }
+        func signUp(email: String, password: String, username: String) async throws -> AuthSession {
+            try await base.signUp(email: email, password: password, username: username)
+        }
+        func verifySignUpOTP(email: String, code: String, username: String) async throws -> AuthSession {
+            try await base.verifySignUpOTP(email: email, code: code, username: username)
+        }
+        func resendSignUpOTP(email: String) async throws { try await base.resendSignUpOTP(email: email) }
+        func signIn(email: String, password: String) async throws -> AuthSession {
+            try await base.signIn(email: email, password: password)
+        }
+        func signOut() async throws { try await base.signOut() }
+        func updateUsername(_ username: String) async throws -> UserProfile { try await base.updateUsername(username) }
+        func lookupProfile(username: String) async throws -> UserProfile? { try await base.lookupProfile(username: username) }
+        func listFriendships() async throws -> [FriendshipRecord] { try await base.listFriendships() }
+        func sendFriendRequest(username: String) async throws -> FriendshipRecord {
+            try await base.sendFriendRequest(username: username)
+        }
+        func respondFriendRequest(friendshipID: UUID, accept: Bool) async throws {
+            try await base.respondFriendRequest(friendshipID: friendshipID, accept: accept)
+        }
+        func removeFriend(friendshipID: UUID) async throws { try await base.removeFriend(friendshipID: friendshipID) }
+        func blockUser(userID: UUID) async throws { try await base.blockUser(userID: userID) }
+        func unblockUser(userID: UUID) async throws { try await base.unblockUser(userID: userID) }
+        func listMyGrids() async throws -> [SharedGridSummary] { try await base.listMyGrids() }
+        func listMyInvites() async throws -> [GridInviteRecord] { try await base.listMyInvites() }
+        func createGrid(name: String, inviteeIDs: [UUID]) async throws -> SharedGridSummary {
+            try await base.createGrid(name: name, inviteeIDs: inviteeIDs)
+        }
+        func inviteFriend(gridID: UUID, inviteeID: UUID) async throws -> GridInviteRecord {
+            try await base.inviteFriend(gridID: gridID, inviteeID: inviteeID)
+        }
+        func respondInvite(inviteID: UUID, accept: Bool) async throws -> SharedGridSummary? {
+            try await base.respondInvite(inviteID: inviteID, accept: accept)
+        }
+        func setSharingEnabled(membershipID: UUID, enabled: Bool) async throws {
+            try await base.setSharingEnabled(membershipID: membershipID, enabled: enabled)
+        }
+        func leaveOrRemoveMembership(membershipID: UUID) async throws {
+            try await base.leaveOrRemoveMembership(membershipID: membershipID)
+        }
+        func listMyOwnershipTransfers() async throws -> [OwnershipTransferRecord] {
+            try await base.listMyOwnershipTransfers()
+        }
+        func requestOwnershipTransfer(gridID: UUID, newOwnerUserID: UUID) async throws -> OwnershipTransferRecord {
+            try await base.requestOwnershipTransfer(gridID: gridID, newOwnerUserID: newOwnerUserID)
+        }
+        func cancelOwnershipTransfer(transferID: UUID) async throws {
+            try await base.cancelOwnershipTransfer(transferID: transferID)
+        }
+        func respondOwnershipTransfer(transferID: UUID, accept: Bool) async throws {
+            try await base.respondOwnershipTransfer(transferID: transferID, accept: accept)
+        }
+        func deleteGridAsSoleOwner(gridID: UUID) async throws {
+            try await base.deleteGridAsSoleOwner(gridID: gridID)
+        }
+        func getGridDetail(gridID: UUID) async throws -> SharedGridDetail {
+            try await base.getGridDetail(gridID: gridID)
+        }
+        func getGridMinuteBreakdown(gridID: UUID, weeklyIndex: Int) async throws -> GridMinuteBreakdown {
+            try await base.getGridMinuteBreakdown(gridID: gridID, weeklyIndex: weeklyIndex)
+        }
+        func submitLog(_ event: GridEvent, targetMembershipIDs: [UUID]) async throws -> LogSubmissionResult {
+            throw BackendError.unauthenticated
+        }
+        func deleteLog(logID: UUID) async throws { try await base.deleteLog(logID: logID) }
+        func fetchMyPersonalState() async throws -> RemotePersonalState { try await base.fetchMyPersonalState() }
+        func deleteMyAccount() async throws { try await base.deleteMyAccount() }
+    }
+
+    func testOfflineUploadFailureThenUndoRecoversAndAllowsNextUpload() async throws {
+        let clock = TestClock(now)
+        let server = LocalMultiUserServer(clock: { clock.now() })
+        let client = server.makeClient()
+        let store = try makeStore()
+        let state = AppState(store: store, backend: client, defaults: makeEphemeralDefaults())
+        defer { state.dismissUndoBanner(); state.clearNotice() }
+
+        try await state.signUp(
+            email: "phantom@peegrid.test",
+            password: "password123",
+            username: "phantom_u",
+            migrateLocalLogs: false
+        ).get()
+        let userID = try XCTUnwrap(state.authSession?.userID)
+
+        // First log started uploading locally, never reached server, then was undone.
+        let t1 = clock.now().addingTimeInterval(60)
+        clock.set(t1)
+        let e1 = try TimeResolver.makeEvent(userID: userID, occurredAtUTC: t1, timeZone: utc, now: t1).get()
+        _ = try store.insertValidatedEvent(e1, now: t1, enqueueSync: true, targetMembershipIDs: [])
+        let firstJob = try XCTUnwrap(try store.pendingOutboxJobs().first)
+        try store.markOutboxUploadStarted(jobID: firstJob.id)
+        _ = try store.softDelete(eventID: e1.id, now: t1.addingTimeInterval(5))
+        XCTAssertEqual(try store.pendingDeleteCount(), 1)
+
+        // Drain phantom delete against server that never saw e1.
+        await state.syncOutbox()
+        XCTAssertEqual(try store.pendingOutboxCount(), 0)
+
+        // A delayed upload of the cancelled UUID must be rejected by the server fence.
+        do {
+            _ = try await client.submitLog(e1, targetMembershipIDs: [])
+            XCTFail("Expected cancelled log UUID to be rejected")
+        } catch let error as BackendError {
+            XCTAssertEqual(error, .conflict("log_id_deleted"))
+        }
+
+        // Next independent log must sync cleanly without being blocked.
+        let t2 = t1.addingTimeInterval(60)
+        clock.set(t2)
+        let e2 = try TimeResolver.makeEvent(userID: userID, occurredAtUTC: t2, timeZone: utc, now: t2).get()
+        _ = try store.insertValidatedEvent(e2, now: t2, enqueueSync: true, targetMembershipIDs: [])
+        await state.syncOutbox()
+        XCTAssertEqual(try store.pendingOutboxCount(), 0)
+        XCTAssertEqual(state.syncStatus(for: e2.id), .synced)
+
+        let remote = try await client.fetchMyPersonalState()
+        XCTAssertEqual(remote.events.map(\.id), [e2.id])
+    }
+
+    func testRemoteDeletionPropagatesOnPersonalStateRefresh() async throws {
+        let clock = TestClock(now)
+        let server = LocalMultiUserServer(clock: { clock.now() })
+
+        let deviceA = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        let deviceB = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        defer {
+            deviceA.dismissUndoBanner(); deviceA.clearNotice()
+            deviceB.dismissUndoBanner(); deviceB.clearNotice()
+        }
+
+        try await deviceA.signUp(email: "syncdel@t.test", password: "password123", username: "syncdel_u", migrateLocalLogs: false).get()
+        try await deviceB.signIn(email: "syncdel@t.test", password: "password123", migrateLocalLogs: false).get()
+        let userID = try XCTUnwrap(deviceA.authSession?.userID)
+
+        let event = try TimeResolver.makeEvent(userID: userID, occurredAtUTC: now, timeZone: utc, now: now).get()
+        _ = try deviceA.store.insertValidatedEvent(event, now: now, enqueueSync: true, targetMembershipIDs: [])
+        await deviceA.syncOutbox()
+        await deviceB.syncPersonalStateFromServer()
+        XCTAssertEqual(deviceB.snapshot.totalValidCount, 1)
+
+        deviceA.deleteLog(id: event.id)
+        await deviceA.syncOutbox()
+        await deviceB.syncPersonalStateFromServer()
+        XCTAssertEqual(deviceB.snapshot.totalValidCount, 0)
+        XCTAssertTrue(deviceB.recentActiveEvents.isEmpty)
+    }
+
+    func testDuplicateMinuteReconcilesToCanonicalServerUUID() async throws {
+        let clock = TestClock(now)
+        let server = LocalMultiUserServer(clock: { clock.now() })
+
+        let deviceA = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        let deviceB = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        defer {
+            deviceA.dismissUndoBanner(); deviceA.clearNotice()
+            deviceB.dismissUndoBanner(); deviceB.clearNotice()
+        }
+
+        try await deviceA.signUp(email: "dup@t.test", password: "password123", username: "dup_user", migrateLocalLogs: false).get()
+        try await deviceB.signIn(email: "dup@t.test", password: "password123", migrateLocalLogs: false).get()
+        let userID = try XCTUnwrap(deviceA.authSession?.userID)
+
+        let canonical = try TimeResolver.makeEvent(id: UUID(), userID: userID, occurredAtUTC: now, timeZone: utc, now: now).get()
+        let losingTime = now.addingTimeInterval(15)
+        let losing = try TimeResolver.makeEvent(id: UUID(), userID: userID, occurredAtUTC: losingTime, timeZone: utc, now: losingTime).get()
+        _ = try deviceA.store.insertValidatedEvent(canonical, now: now, enqueueSync: true, targetMembershipIDs: [])
+        _ = try deviceB.store.insertValidatedEvent(losing, now: losingTime, enqueueSync: true, targetMembershipIDs: [])
+
+        clock.set(losingTime)
+        await deviceA.syncOutbox()
+        await deviceB.syncOutbox()
+
+        XCTAssertEqual(try deviceB.store.pendingOutboxCount(), 0)
+        XCTAssertEqual(deviceB.recentActiveEvents.map(\.id), [canonical.id])
+        XCTAssertEqual(deviceB.syncStatus(for: canonical.id), .synced)
+    }
+
+    func testSignOutFailsClosedWhenSessionStorageClearThrows() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow })
+        let client = server.makeClient(sessionStorage: FailingClearSessionStorage())
+        let state = AppState(store: try makeStore(), backend: client, defaults: makeEphemeralDefaults())
+
+        try await state.signUp(
+            email: "failclear@t.test",
+            password: "password123",
+            username: "failclear_u",
+            migrateLocalLogs: false
+        ).get()
+        let userID = try XCTUnwrap(state.authSession?.userID)
+
+        let outcome = await state.signOut(discardPending: true)
+        guard case .failed = outcome else {
+            return XCTFail("Expected signOut to fail when SessionStorage.clear() throws, got \(outcome)")
+        }
+        XCTAssertEqual(state.authSession?.userID, userID)
+    }
+
+    func testExpiredSessionInvalidatesAppStateAndPreservesPendingOutbox() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow })
+        let wrapped = SubmitUnauthenticatedBackend(base: server.makeClient())
+        let store = try makeStore()
+        let anonID = store.localUserID
+        let state = AppState(store: store, backend: wrapped, anonymousUserID: anonID, defaults: makeEphemeralDefaults())
+        defer { state.dismissUndoBanner(); state.clearNotice() }
+
+        try await state.signUp(
+            email: "expired@t.test",
+            password: "password123",
+            username: "expired_u",
+            migrateLocalLogs: false
+        ).get()
+        let userID = try XCTUnwrap(state.authSession?.userID)
+
+        _ = try store.recordQuickTap(now: now, timeZone: utc, enqueueSync: true, targetMembershipIDs: [])
+        XCTAssertEqual(try store.pendingOutboxCount(), 1)
+
+        await state.syncOutbox()
+
+        XCTAssertFalse(state.isSignedIn)
+        XCTAssertNil(state.authSession)
+        XCTAssertEqual(store.localUserID, anonID)
+
+        // Pending job for the invalidated account must remain preserved for re-authentication.
+        store.switchActiveOwner(to: userID)
+        XCTAssertEqual(try store.pendingOutboxCount(), 1)
+    }
+
+    func testRemovedGridEvictsCachedSharedGridDetail() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow })
+        let owner = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        let member = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        defer {
+            owner.dismissUndoBanner(); owner.clearNotice()
+            member.dismissUndoBanner(); member.clearNotice()
+        }
+
+        try await owner.signUp(email: "o_evict@t.test", password: "password123", username: "o_evict", migrateLocalLogs: false).get()
+        try await member.signUp(email: "m_evict@t.test", password: "password123", username: "m_evict", migrateLocalLogs: false).get()
+        try await owner.sendFriendRequest(username: "m_evict").get()
+        await member.refreshSocialState()
+        await member.respondFriendRequest(friendshipID: try XCTUnwrap(member.friendships.first?.id), accept: true)
+        await owner.refreshSocialState()
+
+        let memberID = try XCTUnwrap(member.authSession?.userID)
+        let grid = try await owner.createGrid(name: "EvictTest", inviteeIDs: [memberID]).get()
+        await member.refreshSocialState()
+        await member.respondInvite(inviteID: try XCTUnwrap(member.pendingInvites.first?.id), accept: true)
+
+        let detail = await member.loadSharedGridDetail(gridID: grid.id)
+        XCTAssertNotNil(detail)
+        XCTAssertNotNil(member.activeSharedGridDetails[grid.id])
+
+        let maybeOwnerDetail = await owner.loadSharedGridDetail(gridID: grid.id)
+        let ownerDetail = try XCTUnwrap(maybeOwnerDetail)
+        let memberMembershipID = try XCTUnwrap(ownerDetail.members.first(where: { $0.userID == memberID })?.membershipID)
+        try await owner.leaveOrRemoveMembership(membershipID: memberMembershipID, gridID: grid.id).get()
+
+        await member.refreshSocialState()
+        XCTAssertNil(member.activeSharedGridDetails[grid.id])
+    }
+
+    func testBlockedUserCancelsAndPreventsOwnershipTransfer() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow })
+        let owner = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        let member = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        defer {
+            owner.dismissUndoBanner(); owner.clearNotice()
+            member.dismissUndoBanner(); member.clearNotice()
+        }
+
+        try await owner.signUp(email: "o_blk@t.test", password: "password123", username: "o_blk", migrateLocalLogs: false).get()
+        try await member.signUp(email: "m_blk@t.test", password: "password123", username: "m_blk", migrateLocalLogs: false).get()
+        try await owner.sendFriendRequest(username: "m_blk").get()
+        await member.refreshSocialState()
+        await member.respondFriendRequest(friendshipID: try XCTUnwrap(member.friendships.first?.id), accept: true)
+        await owner.refreshSocialState()
+
+        let memberID = try XCTUnwrap(member.authSession?.userID)
+        let grid = try await owner.createGrid(name: "BlockTransfer", inviteeIDs: [memberID]).get()
+        await member.refreshSocialState()
+        await member.respondInvite(inviteID: try XCTUnwrap(member.pendingInvites.first?.id), accept: true)
+
+        _ = try await owner.requestOwnershipTransfer(gridID: grid.id, newOwnerUserID: memberID).get()
+        XCTAssertEqual(owner.pendingOwnershipTransfers.count, 1)
+
+        await owner.blockUser(userID: memberID)
+        XCTAssertTrue(owner.pendingOwnershipTransfers.isEmpty)
+
+        await member.refreshSocialState()
+        XCTAssertTrue(member.pendingOwnershipTransfers.isEmpty)
+
+        let blockedAttempt = await owner.requestOwnershipTransfer(gridID: grid.id, newOwnerUserID: memberID)
+        guard case .failure(.forbidden) = blockedAttempt else {
+            return XCTFail("Expected ownership transfer request to be forbidden while blocked, got \(blockedAttempt)")
+        }
+    }
+
     private func makeEphemeralDefaults() -> UserDefaults {
         let suite = "com.peegrid.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

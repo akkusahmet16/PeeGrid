@@ -10,6 +10,9 @@ struct ProfileTabView: View {
     @State private var pendingSignOutCount: Int?
     @State private var showDeleteAccountConfirm = false
     @State private var deleteAccountError: String?
+    @State private var missingUsernameInput = ""
+    @State private var missingUsernameError: String?
+    @State private var isSavingUsername = false
 
     var body: some View {
         NavigationStack {
@@ -20,12 +23,49 @@ struct ProfileTabView: View {
                             if let username = session.username {
                                 Text("@\(username)")
                                     .font(.headline.weight(.semibold))
+                            } else {
+                                Text("Kullanıcı adı eksik")
+                                    .font(.headline.weight(.semibold))
+                                Text("Arkadaş eklemek için kullanıcı adını belirle.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: PeeGridSpacing.s) {
+                                    TextField("örn. ahmet_16", text: $missingUsernameInput)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                    Button("Kullanıcı adını kaydet") {
+                                        Task {
+                                            let handle = missingUsernameInput.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                            isSavingUsername = true
+                                            missingUsernameError = nil
+                                            let result = await appState.updateUsername(handle)
+                                            isSavingUsername = false
+                                            switch result {
+                                            case .success:
+                                                missingUsernameInput = ""
+                                            case .failure(let error):
+                                                missingUsernameError = appState.localizedBackendError(error)
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(PeeGridTheme.accent)
+                                    .foregroundStyle(PeeGridTheme.inkOnAccent)
+                                    .disabled(isSavingUsername || missingUsernameInput.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().wholeMatch(of: /^[a-z0-9_]{3,24}$/) == nil)
+                                }
+                                .padding(.top, PeeGridSpacing.xs)
+                                if let missingUsernameError {
+                                    Text(missingUsernameError)
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                }
                             }
                             Text(session.email)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 2)
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
 
                         NavigationLink {
                             FriendsView(appState: appState)
@@ -36,14 +76,16 @@ struct ProfileTabView: View {
                                 let incoming = appState.friendships.filter { $0.status == .pendingIncoming }.count
                                 if incoming > 0 {
                                     Text("\(incoming)")
-                                        .font(.caption.weight(.bold))
+                                        .font(.caption.bold())
+                                        .monospacedDigit()
                                         .foregroundStyle(PeeGridTheme.inkOnAccent)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
+                                        .padding(.horizontal, PeeGridSpacing.s)
+                                        .padding(.vertical, PeeGridSpacing.xxs)
                                         .background(Capsule().fill(PeeGridTheme.accent))
                                 }
                             }
                         }
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
 
                         if appState.pendingOutboxCount > 0 {
                             Button {
@@ -58,9 +100,11 @@ struct ProfileTabView: View {
                                     } else {
                                         Text("Eşitle")
                                             .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(PeeGridTheme.accentText(for: colorScheme))
                                     }
                                 }
                             }
+                            .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                         }
 
                         Button("Çıkış yap", role: .destructive) {
@@ -73,26 +117,36 @@ struct ProfileTabView: View {
                                 }
                             }
                         }
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
 
                         Button("Hesabı sil", role: .destructive) {
                             showDeleteAccountConfirm = true
                         }
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: PeeGridSpacing.s) {
                             Text("Yerel kişisel mod")
-                                .font(.subheadline.weight(.semibold))
+                                .font(.subheadline.bold())
                             Text("Kayıtların yalnızca bu cihazda saklanır. Arkadaş eklemek ve ortak tablo açmak için Supabase e-posta/şifre ile giriş yapabilirsin.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            Button("Giriş yap / Kayıt ol") {
+                            Button {
                                 showAuthSheet = true
+                            } label: {
+                                Text("Giriş yap / Kayıt ol")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(PeeGridTheme.inkOnAccent)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: PeeGridRadius.inner, style: .continuous)
+                                            .fill(PeeGridTheme.accent)
+                                    )
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(PeeGridTheme.accent)
-                            .foregroundStyle(PeeGridTheme.inkOnAccent)
-                            .padding(.top, 2)
+                            .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.97))
+                            .padding(.top, PeeGridSpacing.xs)
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, PeeGridSpacing.xs)
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                     }
                 }
 
@@ -101,6 +155,7 @@ struct ProfileTabView: View {
                         Text(deleteAccountError)
                             .font(.footnote)
                             .foregroundStyle(.red)
+                            .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                     }
                 }
 
@@ -112,6 +167,8 @@ struct ProfileTabView: View {
                         target: GridConstants.dailyCellCount,
                         percent: appState.snapshot.dailyProgressPercent
                     )
+                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
+
                     achievementRow(
                         code: .a02,
                         status: appState.snapshot.weeklyAchievement,
@@ -119,6 +176,7 @@ struct ProfileTabView: View {
                         target: GridConstants.weeklyCellCount,
                         percent: appState.snapshot.weeklyProgressPercent
                     )
+                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                 }
 
                 if appState.pendingDeleteCount > 0 {
@@ -126,6 +184,7 @@ struct ProfileTabView: View {
                         Label("\(appState.pendingDeleteCount) silme işlemi bağlantı bekliyor", systemImage: "trash.circle")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                            .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                     }
                 }
 
@@ -134,9 +193,11 @@ struct ProfileTabView: View {
                         Text("Henüz kayıt yok.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                     } else {
                         ForEach(appState.recentActiveEvents) { event in
                             historyRow(event)
+                                .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                         }
                         .onDelete { offsets in
                             let ids = offsets.map { appState.recentActiveEvents[$0].id }
@@ -158,6 +219,7 @@ struct ProfileTabView: View {
                     Text("PeeGrid konum izni istemez. Bir arkadaşın kişisel geçmişi veya başka grup üyelikleri gösterilmez.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                 }
             }
             .listStyle(.insetGrouped)
@@ -239,36 +301,56 @@ struct ProfileTabView: View {
         target: Int,
         percent: Double
     ) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: PeeGridSpacing.sm) {
             ZStack {
                 Circle()
-                    .fill(status.isActive ? PeeGridTheme.accent : PeeGridTheme.track(for: colorScheme))
-                    .frame(width: 40, height: 40)
+                    .fill(
+                        status.isActive
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [PeeGridTheme.accentHighlight, PeeGridTheme.accent, PeeGridTheme.accentDeep],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            : AnyShapeStyle(PeeGridTheme.elevatedSurface(for: colorScheme))
+                    )
+                    .frame(width: 44, height: 44)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                status.isActive
+                                    ? LinearGradient(colors: [Color.white.opacity(0.6), Color.black.opacity(0.14)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    : PeeGridTheme.specularRimGradient(for: colorScheme),
+                                lineWidth: 1
+                            )
+                    )
 
                 Image(systemName: code == .a01 ? "clock.fill" : "calendar")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(status.isActive ? PeeGridTheme.inkOnAccent : .secondary)
             }
+            .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: PeeGridSpacing.xs) {
+                HStack(spacing: PeeGridSpacing.s) {
                     Text(PeeGridFormatting.achievementTitle(code))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.bold())
 
                     if status.isActive {
                         Text("Aktif")
-                            .font(.caption2.weight(.bold))
+                            .font(.caption.bold())
                             .foregroundStyle(PeeGridTheme.inkOnAccent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, PeeGridSpacing.s)
+                            .padding(.vertical, PeeGridSpacing.xxs)
                             .background(Capsule().fill(PeeGridTheme.accent))
                     } else if status.hasEverCompleted {
                         Text("Pasif")
-                            .font(.caption2.weight(.semibold))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(PeeGridTheme.track(for: colorScheme)))
+                            .padding(.horizontal, PeeGridSpacing.s)
+                            .padding(.vertical, PeeGridSpacing.xxs)
+                            .background(Capsule().fill(PeeGridTheme.elevatedSurface(for: colorScheme)))
                     }
                 }
 
@@ -276,37 +358,39 @@ struct ProfileTabView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
+                PrecisionProgressBar(filled: filled, target: target, height: 4)
+
                 Text(PeeGridFormatting.progressSummary(filled: filled, target: target, percent: percent))
-                    .font(.caption2)
+                    .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, PeeGridSpacing.xs)
     }
 
     private func historyRow(_ event: GridEvent) -> some View {
         let syncStatus = appState.syncStatus(for: event.id)
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        return HStack(spacing: PeeGridSpacing.sm) {
+            VStack(alignment: .leading, spacing: PeeGridSpacing.xxs) {
+                HStack(spacing: PeeGridSpacing.s) {
                     Text("\(PeeGridFormatting.weekdayShort(event.localWeekday)) · \(PeeGridFormatting.time(hour: event.localHour, minute: event.localMinute))")
                         .font(.body.weight(.semibold))
                         .monospacedDigit()
 
                     if event.isManual {
                         Text("Elle")
-                            .font(.caption2.weight(.medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(PeeGridTheme.track(for: colorScheme)))
+                            .padding(.horizontal, PeeGridSpacing.s)
+                            .padding(.vertical, PeeGridSpacing.xxs)
+                            .background(Capsule().fill(PeeGridTheme.elevatedSurface(for: colorScheme)))
                     }
 
                     if appState.isSignedIn && (syncStatus == .pendingUpload || syncStatus == .pendingDelete) {
                         Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .font(.caption)
+                            .foregroundStyle(PeeGridTheme.accentText(for: colorScheme))
                             .accessibilityLabel("Eşitleme bekliyor")
                     }
                 }
@@ -320,10 +404,10 @@ struct ProfileTabView: View {
 
             if event.timeZoneIdentifier != TimeZone.current.identifier {
                 Text(event.timeZoneIdentifier.split(separator: "/").last.map(String.init) ?? event.timeZoneIdentifier)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, PeeGridSpacing.xxs)
     }
 }

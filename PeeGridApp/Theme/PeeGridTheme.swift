@@ -1,29 +1,91 @@
+import CoreHaptics
 import PeeGridCore
 import SwiftUI
 import UIKit
+
+public enum PeeGridSpacing {
+    public static let xxs: CGFloat = 2
+    public static let xs: CGFloat = 4
+    public static let s: CGFloat = 8
+    public static let sm: CGFloat = 12
+    public static let m: CGFloat = 16
+    public static let l: CGFloat = 24
+    public static let xl: CGFloat = 32
+    public static let xxl: CGFloat = 48
+}
+
+public enum PeeGridRadius {
+    public static let micro: CGFloat = 2
+    public static let cell: CGFloat = 6
+    public static let cellLarge: CGFloat = 8
+    public static let inner: CGFloat = 12
+    public static let control: CGFloat = 14
+    public static let tray: CGFloat = 16
+    public static let card: CGFloat = 20
+    public static let heroCard: CGFloat = 24
+}
+
+public enum PeeGridMotion {
+    public static let tactilePress = Animation.spring(response: 0.22, dampingFraction: 0.78)
+    public static let tactileRelease = Animation.spring(response: 0.36, dampingFraction: 0.64)
+    public static let snappyState = Animation.spring(response: 0.28, dampingFraction: 0.80)
+    public static let smoothReveal = Animation.smooth(duration: 0.36)
+    public static let fastExit = Animation.easeIn(duration: 0.20)
+}
 
 public enum PeeGridTheme {
     /// Primary brand accent (#FFD60A)
     public static let accent = Color(hex: 0xFFD60A)
     public static let accentPressed = Color(hex: 0xE6BF00)
+    public static let accentHighlight = Color(hex: 0xFFE55C)
+    public static let accentDeep = Color(hex: 0xE5B200)
     public static let inkOnAccent = Color(hex: 0x111111)
+
+    /// Higher-contrast amber tint for text and icons placed on light backgrounds (WCAG >= 4.5:1)
+    public static func accentText(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? accent : Color(hex: 0x9E7600)
+    }
 
     /// Higher-contrast amber tint for selected tab labels/icons on light backgrounds
     public static func tabTint(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? accent : Color(hex: 0xA87F00)
+        scheme == .dark ? accent : Color(hex: 0x9E7600)
     }
 
-    /// Canvas & surfaces with restrained contrast
+    /// Canvas & surfaces with refined tonal depth
     public static func background(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: 0x0C0C0E) : Color(hex: 0xFAFAFC)
+        scheme == .dark ? Color(hex: 0x0B0B0D) : Color(hex: 0xF6F6F8)
     }
 
     public static func surface(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: 0x17171A) : Color(hex: 0xFFFFFF)
+        scheme == .dark ? Color(hex: 0x161619) : Color(hex: 0xFFFFFF)
+    }
+
+    public static func elevatedSurface(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: 0x202024) : Color(hex: 0xEFEFF4)
     }
 
     public static func subtleBorder(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
+        scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.07)
+    }
+
+    public static func specularRimGradient(for scheme: ColorScheme) -> LinearGradient {
+        if scheme == .dark {
+            return LinearGradient(
+                colors: [Color.white.opacity(0.16), Color.white.opacity(0.03)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            return LinearGradient(
+                colors: [Color.white.opacity(0.90), Color.black.opacity(0.08)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+
+    public static func cardShadow(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.black.opacity(0.32) : Color.black.opacity(0.055)
     }
 
     public static func track(for scheme: ColorScheme) -> Color {
@@ -172,6 +234,22 @@ public enum PeeGridFormatting {
         return "\(day) \(months[month]) \(year)"
     }
 
+    public static func shortDateHeader(date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let comps = calendar.dateComponents([.weekday, .day, .month], from: date)
+        let weekday = ((comps.weekday ?? 2) + 5) % 7
+        let day = comps.day ?? 1
+        let month = comps.month ?? 1
+        let months = [
+            "", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+            "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"
+        ]
+        let monthName = months.indices.contains(month) && month > 0 ? months[month] : ""
+        let header = "\(weekdayFull(weekday)) · \(day) \(monthName)"
+        return header.uppercased(with: turkishLocale)
+    }
+
     public static func utcOffsetLabel(_ offsetSeconds: Int) -> String {
         let sign = offsetSeconds >= 0 ? "+" : "-"
         let absSeconds = abs(offsetSeconds)
@@ -247,10 +325,123 @@ public enum PeeGridFormatting {
 
 @MainActor
 public enum HapticFeedback {
+    private static var engine: CHHapticEngine?
+    private static var engineNeedsStart = true
+
+    private static func ensureEngine() -> CHHapticEngine? {
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else {
+            return nil
+        }
+        if engine == nil {
+            do {
+                let created = try CHHapticEngine()
+                created.playsHapticsOnly = true
+                created.stoppedHandler = { _ in
+                    Task { @MainActor in
+                        engineNeedsStart = true
+                    }
+                }
+                created.resetHandler = {
+                    Task { @MainActor in
+                        engineNeedsStart = true
+                        do {
+                            try engine?.start()
+                            engineNeedsStart = false
+                        } catch {
+                            engineNeedsStart = true
+                        }
+                    }
+                }
+                engine = created
+                engineNeedsStart = true
+            } catch {
+                return nil
+            }
+        }
+        if engineNeedsStart {
+            do {
+                try engine?.start()
+                engineNeedsStart = false
+            } catch {
+                return nil
+            }
+        }
+        return engine
+    }
+
+    private static func playPattern(_ events: [CHHapticEvent]) -> Bool {
+        guard let activeEngine = ensureEngine() else { return false }
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try activeEngine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+            return true
+        } catch {
+            engineNeedsStart = true
+            return false
+        }
+    }
+
     public static func recordSuccess() {
-        let generator = UINotificationFeedbackGenerator()
+        let crisp = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.9),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.75)
+            ],
+            relativeTime: 0.0
+        )
+        let bloom = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.55),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.35)
+            ],
+            relativeTime: 0.08
+        )
+        if !playPattern([crisp, bloom]) {
+            let generator = UINotificationFeedbackGenerator()
+            generator.prepare()
+            generator.notificationOccurred(.success)
+        }
+    }
+
+    public static func celebrationFanfare() {
+        let beat1 = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.6),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.45)
+            ],
+            relativeTime: 0.0
+        )
+        let beat2 = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.8),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.65)
+            ],
+            relativeTime: 0.11
+        )
+        let beat3 = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 1.0),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.85)
+            ],
+            relativeTime: 0.24
+        )
+        if !playPattern([beat1, beat2, beat3]) {
+            let generator = UINotificationFeedbackGenerator()
+            generator.prepare()
+            generator.notificationOccurred(.success)
+        }
+    }
+
+    public static func pressDown() {
+        let generator = UIImpactFeedbackGenerator(style: .light)
         generator.prepare()
-        generator.notificationOccurred(.success)
+        generator.impactOccurred(intensity: 0.55)
     }
 
     public static func warning() {

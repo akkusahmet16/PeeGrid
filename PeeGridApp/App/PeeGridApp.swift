@@ -19,8 +19,7 @@ struct PeeGridApp: App {
                         description: Text(initializationError)
                     )
                 } else {
-                    ProgressView()
-                        .tint(PeeGridTheme.accent)
+                    LaunchLoadingView()
                 }
             }
             .task {
@@ -53,6 +52,19 @@ struct PeeGridApp: App {
                     initializationError = error.localizedDescription
                 }
             }
+        }
+    }
+}
+
+private struct LaunchLoadingView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            PeeGridTheme.background(for: colorScheme)
+                .ignoresSafeArea()
+            ProgressView()
+                .tint(PeeGridTheme.accentText(for: colorScheme))
         }
     }
 }

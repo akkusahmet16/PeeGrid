@@ -4,7 +4,9 @@ import SwiftUI
 struct TargetSelectionSheet: View {
     @Bindable var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showAuthSheet = false
+    @State private var toggleFeedbackCount = 0
 
     var body: some View {
         NavigationStack {
@@ -27,8 +29,9 @@ struct TargetSelectionSheet: View {
 
                         Image(systemName: "checkmark")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(PeeGridTheme.accent)
+                            .foregroundStyle(PeeGridTheme.accentText(for: colorScheme))
                     }
+                    .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                 }
 
                 if appState.isSignedIn {
@@ -37,12 +40,14 @@ struct TargetSelectionSheet: View {
                             Text("Henüz ortak arkadaş tablon yok. Tablolar sekmesinden yeni bir tablo oluşturabilirsin.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
+                                .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                         } else {
                             ForEach(appState.sharedGrids) { grid in
                                 Toggle(
                                     isOn: Binding(
                                         get: { grid.isSharingEnabled },
                                         set: { newValue in
+                                            toggleFeedbackCount += 1
                                             Task {
                                                 await appState.setSharingEnabled(
                                                     membershipID: grid.myMembershipID,
@@ -61,6 +66,7 @@ struct TargetSelectionSheet: View {
                                     }
                                 }
                                 .tint(PeeGridTheme.accent)
+                                .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                             }
                         }
                     } header: {
@@ -75,17 +81,28 @@ struct TargetSelectionSheet: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
 
-                            Button("Supabase ile giriş yap") {
+                            Button {
                                 showAuthSheet = true
+                            } label: {
+                                Text("Supabase ile giriş yap")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(PeeGridTheme.inkOnAccent)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: PeeGridRadius.inner, style: .continuous)
+                                            .fill(PeeGridTheme.accent)
+                                    )
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(PeeGridTheme.accent)
-                            .foregroundStyle(PeeGridTheme.inkOnAccent)
+                            .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.97))
                         }
                         .padding(.vertical, 4)
+                        .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(PeeGridTheme.background(for: colorScheme))
+            .sensoryFeedback(.selection, trigger: toggleFeedbackCount)
             .navigationTitle("Hedef tablolar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

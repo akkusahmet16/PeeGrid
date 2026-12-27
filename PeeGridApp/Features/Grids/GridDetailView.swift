@@ -7,114 +7,155 @@ struct GridDetailView: View {
     var onInspectWeeklyMinute: ((Int) -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var modeSelectionNamespace
     @State private var viewMode: GridViewMode = .weekly
 
-    enum GridViewMode {
+    enum GridViewMode: Hashable {
         case weekly
         case daily
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            progressHeader
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(PeeGridTheme.surface(for: colorScheme))
+            modeTray
+                .padding(.horizontal, PeeGridSpacing.m)
+                .padding(.vertical, PeeGridSpacing.s)
+                .background(PeeGridTheme.background(for: colorScheme))
 
-            Divider()
+            Rectangle()
+                .fill(PeeGridTheme.subtleBorder(for: colorScheme))
+                .frame(height: 0.5)
 
             Group {
                 switch viewMode {
                 case .weekly:
                     WeeklyGridView(snapshot: snapshot, onInspectWeeklyMinute: onInspectWeeklyMinute)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
                 case .daily:
                     DailyGridView(snapshot: snapshot)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
                 }
             }
         }
         .background(PeeGridTheme.background(for: colorScheme).ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.selection, trigger: viewMode)
     }
 
-    private var progressHeader: some View {
-        HStack(spacing: 10) {
-            modeButton(
-                mode: .weekly,
+    private var modeTray: some View {
+        HStack(spacing: PeeGridSpacing.xs) {
+            GridModeSegmentButton(
                 title: "Haftanın Tamamı",
                 filled: snapshot.weeklyFilledCount,
                 target: GridConstants.weeklyCellCount,
                 percent: snapshot.weeklyProgressPercent,
-                isComplete: snapshot.weeklyAchievement.isActive
-            )
+                isComplete: snapshot.weeklyAchievement.isActive,
+                isSelected: viewMode == .weekly,
+                namespace: modeSelectionNamespace
+            ) {
+                selectMode(.weekly)
+            }
 
-            modeButton(
-                mode: .daily,
+            GridModeSegmentButton(
                 title: "Günün Tamamı",
                 filled: snapshot.dailyFilledCount,
                 target: GridConstants.dailyCellCount,
                 percent: snapshot.dailyProgressPercent,
-                isComplete: snapshot.dailyAchievement.isActive
-            )
+                isComplete: snapshot.dailyAchievement.isActive,
+                isSelected: viewMode == .daily,
+                namespace: modeSelectionNamespace
+            ) {
+                selectMode(.daily)
+            }
         }
+        .padding(PeeGridSpacing.xs)
+        .background(
+            RoundedRectangle(cornerRadius: PeeGridRadius.tray, style: .continuous)
+                .fill(PeeGridTheme.elevatedSurface(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: PeeGridRadius.tray, style: .continuous)
+                .strokeBorder(PeeGridTheme.subtleBorder(for: colorScheme), lineWidth: 0.75)
+        )
     }
 
-    private func modeButton(
-        mode: GridViewMode,
-        title: String,
-        filled: Int,
-        target: Int,
-        percent: Double,
-        isComplete: Bool
-    ) -> some View {
-        let isSelected = viewMode == mode
-        return Button {
-            HapticFeedback.selection()
+    private func selectMode(_ mode: GridViewMode) {
+        guard viewMode != mode else { return }
+        if reduceMotion {
             viewMode = mode
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
+        } else {
+            withAnimation(PeeGridMotion.snappyState) {
+                viewMode = mode
+            }
+        }
+    }
+}
+
+private struct GridModeSegmentButton: View {
+    let title: String
+    let filled: Int
+    let target: Int
+    let percent: Double
+    let isComplete: Bool
+    let isSelected: Bool
+    let namespace: Namespace.ID
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: PeeGridSpacing.xs) {
+                HStack(spacing: PeeGridSpacing.xs) {
                     Text(title)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+
                     if isComplete {
                         Image(systemName: "checkmark.seal.fill")
-                            .font(.caption2)
-                            .foregroundStyle(PeeGridTheme.accent)
+                            .font(.caption)
+                            .foregroundStyle(PeeGridTheme.accentText(for: colorScheme))
                     }
                 }
                 .foregroundStyle(isSelected ? .primary : .secondary)
 
                 Text(PeeGridFormatting.percent(percent))
-                    .font(.headline.weight(.bold))
+                    .font(.title3.bold())
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .foregroundStyle(.primary)
 
                 Text("\(PeeGridFormatting.integer(filled)) / \(PeeGridFormatting.integer(target))")
-                    .font(.caption2)
+                    .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? PeeGridTheme.accent.opacity(colorScheme == .dark ? 0.16 : 0.22)
-                            : PeeGridTheme.background(for: colorScheme)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? PeeGridTheme.accent : PeeGridTheme.subtleBorder(for: colorScheme),
-                        lineWidth: isSelected ? 1.5 : 1
-                    )
-            )
+            .padding(.horizontal, PeeGridSpacing.sm)
+            .padding(.vertical, PeeGridSpacing.s)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: PeeGridRadius.inner, style: .continuous)
+                        .fill(PeeGridTheme.surface(for: colorScheme))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PeeGridRadius.inner, style: .continuous)
+                                .strokeBorder(PeeGridTheme.accent, lineWidth: 1.25)
+                        )
+                        .shadow(
+                            color: PeeGridTheme.cardShadow(for: colorScheme),
+                            radius: 6,
+                            x: 0,
+                            y: 2
+                        )
+                        .matchedGeometryEffect(id: "activeMode", in: namespace)
+                }
+            }
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactileScaleButtonStyle(pressedScale: 0.98))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
