@@ -380,6 +380,60 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         if storage.load()?.userID == user { try storage.clear() }
     }
 
+    public func fetchMyPersonalState() async throws -> RemotePersonalState {
+        let response: PersonalStateResponse = try await rpc("list_my_personal_state")
+        return response.state
+    }
+
+    private struct PersonalStateResponse: Decodable {
+        struct LogDTO: Decodable {
+            let id: UUID
+            let user_id: UUID
+            let occurred_at_utc: Date
+            let local_year: Int
+            let local_month: Int
+            let local_day: Int
+            let local_weekday: Int
+            let local_hour: Int
+            let local_minute: Int
+            let time_zone_identifier: String
+            let utc_offset_seconds: Int
+            let is_manual: Bool
+
+            var event: GridEvent {
+                GridEvent(
+                    id: id,
+                    userID: user_id,
+                    occurredAtUTC: occurred_at_utc,
+                    localYear: local_year,
+                    localMonth: local_month,
+                    localDay: local_day,
+                    localWeekday: local_weekday,
+                    localHour: local_hour,
+                    localMinute: local_minute,
+                    timeZoneIdentifier: time_zone_identifier,
+                    utcOffsetSeconds: utc_offset_seconds,
+                    isManual: is_manual,
+                    isDeleted: false
+                )
+            }
+        }
+
+        let logs: [LogDTO]
+        let has_celebrated_a01: Bool
+        let has_celebrated_a02: Bool
+
+        var state: RemotePersonalState {
+            RemotePersonalState(
+                events: logs.map(\.event),
+                celebrationRecord: AchievementCelebrationRecord(
+                    hasCelebratedA01: has_celebrated_a01,
+                    hasCelebratedA02: has_celebrated_a02
+                )
+            )
+        }
+    }
+
     private struct SnapshotResponse: Decodable {
         let summary: SharedGridSummary
         let members: [SharedGridMember]

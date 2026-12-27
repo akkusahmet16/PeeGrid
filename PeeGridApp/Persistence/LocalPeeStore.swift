@@ -1,5 +1,6 @@
 import Foundation
 import PeeGridCore
+import PeeGridSync
 import SwiftData
 
 public enum LocalPeeStoreError: Error, Sendable, Equatable {
@@ -491,6 +492,63 @@ public final class LocalPeeStore {
 
         do {
             try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// Merges active personal logs and celebration latches pulled from the server.
+    /// Skips records owned by other users, locally pending deletions, and conflicting local UTC minutes.
+    public func mergeRemotePersonalState(_ remote: RemotePersonalState, now: Date = Date()) throws -> StoreSnapshotBundle {
+        let owner = localUserID
+        do {
+            let existingLogDescriptor = FetchDescriptor<PeeLogModel>(
+                predicate: #Predicate { $0.userID == owner }
+            )
+            let existingLogs = try context.fetch(existingLogDescriptor)
+            var existingIDs = Set(existingLogs.map(\.id))
+            var occupiedActiveMinutes = Set(existingLogs.filter { $0.deletedAtUTC == nil }.map(\.utcMinuteEpoch))
+
+            let deleteAction = SyncOutboxAction.delete.rawValue
+            let pendingDeleteDescriptor = FetchDescriptor<SyncOutboxModel>(
+                predicate: #Predicate { $0.ownerUserID == owner && $0.actionRaw == deleteAction }
+            )
+            let pendingDeleteIDs = Set(try context.fetch(pendingDeleteDescriptor).map(\.eventID))
+
+            for event in remote.events where event.userID == owner && !event.isDeleted && event.hasValidLocalComponents {
+                if pendingDeleteIDs.contains(event.id) || existingIDs.contains(event.id) {
+                    continue
+                }
+                if occupiedActiveMinutes.contains(event.utcMinuteEpoch) {
+                    continue
+                }
+                existingIDs.insert(event.id)
+                occupiedActiveMinutes.insert(event.utcMinuteEpoch)
+                context.insert(PeeLogModel(from: event, syncStatus: .synced, createdAtUTC: now))
+            }
+
+            if remote.celebrationRecord.hasCelebratedA01 || remote.celebrationRecord.hasCelebratedA02 {
+                let key = personalGridKey
+                let model = try fetchCelebrationModel(gridKey: key) ?? {
+                    let created = CelebrationStateModel(gridKey: key)
+                    context.insert(created)
+                    return created
+                }()
+                if remote.celebrationRecord.hasCelebratedA01 && !model.hasCelebratedA01 {
+                    model.hasCelebratedA01 = true
+                    model.pendingCelebrationA01 = false
+                    model.firstCompletedA01AtUTC = now
+                }
+                if remote.celebrationRecord.hasCelebratedA02 && !model.hasCelebratedA02 {
+                    model.hasCelebratedA02 = true
+                    model.pendingCelebrationA02 = false
+                    model.firstCompletedA02AtUTC = now
+                }
+            }
+
+            try context.save()
+            return try loadSnapshotBundle()
         } catch {
             context.rollback()
             throw error

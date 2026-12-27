@@ -118,6 +118,10 @@ public final class LocalUserBackendClient: PeeGridBackendClient {
         try await server.deleteLog(storage, logID: logID)
     }
 
+    public func fetchMyPersonalState() async throws -> RemotePersonalState {
+        try await server.fetchMyPersonalState(storage)
+    }
+
     public func deleteMyAccount() async throws {
         try await server.deleteMyAccount(storage)
     }

@@ -338,3 +338,13 @@ public struct LogSubmissionResult: Codable, Sendable, Equatable {
         case targetOutcomes = "target_outcomes"
     }
 }
+
+public struct RemotePersonalState: Sendable, Equatable {
+    public let events: [GridEvent]
+    public let celebrationRecord: AchievementCelebrationRecord
+
+    public init(events: [GridEvent], celebrationRecord: AchievementCelebrationRecord) {
+        self.events = events
+        self.celebrationRecord = celebrationRecord
+    }
+}

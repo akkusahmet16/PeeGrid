@@ -484,6 +484,41 @@ final class PeeGridAppTests: XCTestCase {
         XCTAssertEqual(breakdown.contributors.map(\.username), ["ahmet"])
     }
 
+    func testSignOutAndSignInRestoresPersonalLogsFromServer() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow.addingTimeInterval(120) })
+        let client = server.makeClient()
+        let store = try makeStore()
+        let state = AppState(store: store, backend: client, defaults: makeEphemeralDefaults())
+        defer { state.dismissUndoBanner(); state.clearNotice() }
+
+        try await state.signUp(
+            email: "restore@t.test",
+            password: "password123",
+            username: "restore_user",
+            migrateLocalLogs: false
+        ).get()
+        let userID = try XCTUnwrap(state.authSession?.userID)
+
+        let event = try TimeResolver.makeEvent(userID: userID, occurredAtUTC: baseNow, timeZone: utc, now: baseNow).get()
+        _ = try store.insertValidatedEvent(event, now: baseNow, enqueueSync: true, targetMembershipIDs: [])
+        await state.syncOutbox()
+        XCTAssertEqual(try store.pendingOutboxCount(), 0)
+
+        let signedOut = await state.signOut(discardPending: false)
+        XCTAssertEqual(signedOut, .signedOut)
+        XCTAssertEqual(state.snapshot.totalValidCount, 0)
+
+        try await state.signIn(
+            email: "restore@t.test",
+            password: "password123",
+            migrateLocalLogs: false
+        ).get()
+        XCTAssertEqual(state.snapshot.totalValidCount, 1)
+        XCTAssertEqual(state.recentActiveEvents.map(\.id), [event.id])
+        XCTAssertEqual(state.syncStatus(for: event.id), .synced)
+    }
+
     private func makeEphemeralDefaults() -> UserDefaults {
         let suite = "com.peegrid.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

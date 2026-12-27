@@ -95,5 +95,6 @@ public protocol PeeGridBackendClient: Sendable {
     func getGridMinuteBreakdown(gridID: UUID, weeklyIndex: Int) async throws -> GridMinuteBreakdown
     func submitLog(_ event: GridEvent, targetMembershipIDs: [UUID]) async throws -> LogSubmissionResult
     func deleteLog(logID: UUID) async throws
+    func fetchMyPersonalState() async throws -> RemotePersonalState
     func deleteMyAccount() async throws
 }

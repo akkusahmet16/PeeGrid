@@ -464,4 +464,38 @@ final class SupabaseHTTPClientTests: XCTestCase {
         XCTAssertEqual(try read("http://localhost:54321", " test ")?.publishableKey, "test")
         XCTAssertEqual(try read("https://example.test", "test")?.url.host, "example.test")
     }
+
+    func testFetchMyPersonalStateDecodesLogsAndCelebrations() async throws {
+        try seed(expiry: Date().addingTimeInterval(3600))
+        let logID = UUID()
+        let (api, script) = client(Reply("""
+        {
+          "logs": [{
+            "id": "\(logID)",
+            "user_id": "\(id)",
+            "occurred_at_utc": "2026-12-27T11:37:00.123Z",
+            "local_year": 2026,
+            "local_month": 12,
+            "local_day": 27,
+            "local_weekday": 6,
+            "local_hour": 14,
+            "local_minute": 37,
+            "time_zone_identifier": "Europe/Istanbul",
+            "utc_offset_seconds": 10800,
+            "is_manual": false
+          }],
+          "has_celebrated_a01": true,
+          "has_celebrated_a02": false
+        }
+        """))
+
+        let state = try await api.fetchMyPersonalState()
+        XCTAssertEqual(state.events.count, 1)
+        XCTAssertEqual(state.events[0].id, logID)
+        XCTAssertEqual(state.events[0].localWeekday, 6)
+        XCTAssertEqual(state.events[0].localHour, 14)
+        XCTAssertEqual(state.events[0].localMinute, 37)
+        XCTAssertEqual(state.celebrationRecord, AchievementCelebrationRecord(hasCelebratedA01: true, hasCelebratedA02: false))
+        check(script.requests[0], "/rest/v1/rpc/list_my_personal_state", bearer: "old")
+    }
 }

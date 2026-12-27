@@ -553,6 +553,18 @@ public actor LocalMultiUserServer {
         return outcome(.shared, opened: opened)
     }
 
+    func fetchMyPersonalState(_ storage: SessionStorage) throws -> RemotePersonalState {
+        let user = try caller(storage)
+        let active = logs.values
+            .filter { $0.userID == user && !$0.isDeleted && !deleted.contains($0.id) }
+            .sorted { $0.occurredAtUTC > $1.occurredAtUTC }
+        let snapshot = GridEngine.compute(events: active)
+        return RemotePersonalState(
+            events: active,
+            celebrationRecord: snapshot.updatedCelebrationRecord
+        )
+    }
+
     func deleteLog(_ storage: SessionStorage, logID: UUID) throws {
         let user = try caller(storage)
         guard logs[logID]?.userID == user else { throw BackendError.forbidden }

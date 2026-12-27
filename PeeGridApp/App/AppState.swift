@@ -171,8 +171,22 @@ public final class AppState {
 
     public func refreshAfterLaunch() async {
         guard isSignedIn else { return }
-        await refreshSocialState()
         await syncOutbox()
+        await syncPersonalStateFromServer()
+        await refreshSocialState()
+    }
+
+    public func syncPersonalStateFromServer() async {
+        guard let backend, isSignedIn, !isSigningOut else { return }
+        let gen = sessionGeneration
+        do {
+            let remote = try await backend.fetchMyPersonalState()
+            guard gen == sessionGeneration, !isSigningOut else { return }
+            let bundle = try store.mergeRemotePersonalState(remote)
+            applyBundle(bundle)
+        } catch {
+            // Silently skip offline pulls; local personal state stays intact.
+        }
     }
 
     public func restoreSessionAndRefresh() async {
@@ -204,10 +218,11 @@ public final class AppState {
                 username: username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             )
             try applyAuthenticatedSession(session, migrateLocalLogs: migrateLocalLogs)
-            await refreshSocialState()
             if migrateLocalLogs {
                 await syncOutbox()
             }
+            await syncPersonalStateFromServer()
+            await refreshSocialState()
             return .success(())
         } catch let error as BackendError {
             return .failure(error)
@@ -238,10 +253,11 @@ public final class AppState {
                 username: username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             )
             try applyAuthenticatedSession(session, migrateLocalLogs: migrateLocalLogs)
-            await refreshSocialState()
             if migrateLocalLogs {
                 await syncOutbox()
             }
+            await syncPersonalStateFromServer()
+            await refreshSocialState()
             return .success(())
         } catch let error as BackendError {
             return .failure(error)
@@ -290,8 +306,9 @@ public final class AppState {
                 password: password
             )
             try applyAuthenticatedSession(session, migrateLocalLogs: migrateLocalLogs)
-            await refreshSocialState()
             await syncOutbox()
+            await syncPersonalStateFromServer()
+            await refreshSocialState()
             return .success(())
         } catch let error as BackendError {
             return .failure(error)
