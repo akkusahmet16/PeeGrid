@@ -19,6 +19,7 @@ struct WeeklyHourSelection: Identifiable, Equatable {
 
 struct WeeklyGridView: View {
     let snapshot: GridSnapshot
+    var onInspectWeeklyMinute: ((Int) -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -71,7 +72,8 @@ struct WeeklyGridView: View {
                     snapshot: snapshot,
                     initialHour: selection.hour,
                     initialMinute: selection.minute,
-                    highlightedWeekday: selection.weekday
+                    highlightedWeekday: selection.weekday,
+                    onInspectWeeklyMinute: onInspectWeeklyMinute
                 )
             }
         }
@@ -160,6 +162,7 @@ struct WeeklyHourDetailSheet: View {
     let initialHour: Int
     let initialMinute: Int
     let highlightedWeekday: Int?
+    var onInspectWeeklyMinute: ((Int) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -280,7 +283,12 @@ struct WeeklyHourDetailSheet: View {
                 let isTargetCell = isHighlightedMinute && highlightedWeekday == weekday
 
                 Button {
-                    selectedMinute = WeeklyMinuteSelection(weekday: weekday, hour: hour, minute: minute)
+                    let weeklyIndex = weekday * GridConstants.dailyCellCount + hour * GridConstants.minutesPerHour + minute
+                    if let onInspectWeeklyMinute {
+                        onInspectWeeklyMinute(weeklyIndex)
+                    } else {
+                        selectedMinute = WeeklyMinuteSelection(weekday: weekday, hour: hour, minute: minute)
+                    }
                 } label: {
                     Text(count > 0 ? "\(count)" : "")
                         .font(.caption2.weight(.semibold))

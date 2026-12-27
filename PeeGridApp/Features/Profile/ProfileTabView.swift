@@ -1,13 +1,109 @@
 import PeeGridCore
+import PeeGridSync
 import SwiftUI
 
 struct ProfileTabView: View {
     @Bindable var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var showAuthSheet = false
+    @State private var pendingSignOutCount: Int?
+    @State private var showDeleteAccountConfirm = false
+    @State private var deleteAccountError: String?
+
     var body: some View {
         NavigationStack {
             List {
+                Section("Hesap") {
+                    if let session = appState.authSession {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let username = session.username {
+                                Text("@\(username)")
+                                    .font(.headline.weight(.semibold))
+                            }
+                            Text(session.email)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+
+                        NavigationLink {
+                            FriendsView(appState: appState)
+                        } label: {
+                            HStack {
+                                Label("Arkadaşlar ve istekler", systemImage: "person.2")
+                                Spacer()
+                                let incoming = appState.friendships.filter { $0.status == .pendingIncoming }.count
+                                if incoming > 0 {
+                                    Text("\(incoming)")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(PeeGridTheme.inkOnAccent)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(PeeGridTheme.accent))
+                                }
+                            }
+                        }
+
+                        if appState.pendingOutboxCount > 0 {
+                            Button {
+                                Task { await appState.syncOutbox() }
+                            } label: {
+                                HStack {
+                                    Label("\(appState.pendingOutboxCount) kayıt eşitlenmeyi bekliyor", systemImage: "arrow.triangle.2.circlepath")
+                                        .font(.subheadline)
+                                    Spacer()
+                                    if appState.isSyncing {
+                                        ProgressView()
+                                    } else {
+                                        Text("Eşitle")
+                                            .font(.subheadline.weight(.semibold))
+                                    }
+                                }
+                            }
+                        }
+
+                        Button("Çıkış yap", role: .destructive) {
+                            Task {
+                                let outcome = await appState.signOut(discardPending: false)
+                                if case .blockedByPendingSync(let count) = outcome {
+                                    pendingSignOutCount = count
+                                } else if case .failed(let message) = outcome {
+                                    appState.errorMessage = message
+                                }
+                            }
+                        }
+
+                        Button("Hesabı sil", role: .destructive) {
+                            showDeleteAccountConfirm = true
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Yerel kişisel mod")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Kayıtların yalnızca bu cihazda saklanır. Arkadaş eklemek ve ortak tablo açmak için Supabase e-posta/şifre ile giriş yapabilirsin.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("Giriş yap / Kayıt ol") {
+                                showAuthSheet = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(PeeGridTheme.accent)
+                            .foregroundStyle(PeeGridTheme.inkOnAccent)
+                            .padding(.top, 2)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
+                if let deleteAccountError {
+                    Section {
+                        Text(deleteAccountError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+
                 Section("Başarımlar") {
                     achievementRow(
                         code: .a01,
@@ -23,6 +119,14 @@ struct ProfileTabView: View {
                         target: GridConstants.weeklyCellCount,
                         percent: appState.snapshot.weeklyProgressPercent
                     )
+                }
+
+                if appState.pendingDeleteCount > 0 {
+                    Section {
+                        Label("\(appState.pendingDeleteCount) silme işlemi bağlantı bekliyor", systemImage: "trash.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section {
@@ -50,21 +154,73 @@ struct ProfileTabView: View {
                     }
                 }
 
-                Section("Hesap ve gizlilik") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Yerel kişisel mod")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Kayıtların yalnızca bu cihazda saklanır. Konum izni istenmez. Arkadaş eklemek ve ortak tablo açmak sonraki sürümde Apple ile giriş ile gelecek.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
+                Section("Gizlilik") {
+                    Text("PeeGrid konum izni istemez. Bir arkadaşın kişisel geçmişi veya başka grup üyelikleri gösterilmez.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(PeeGridTheme.background(for: colorScheme).ignoresSafeArea())
             .navigationTitle("Profil")
+            .sheet(isPresented: $showAuthSheet) {
+                AuthSheet(appState: appState)
+            }
+            .confirmationDialog(
+                "Eşitlenmemiş kayıtlar var",
+                isPresented: Binding(
+                    get: { pendingSignOutCount != nil },
+                    set: { if !$0 { pendingSignOutCount = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Önce eşitle ve çık") {
+                    Task {
+                        await appState.syncOutbox()
+                        let outcome = await appState.signOut(discardPending: false)
+                        switch outcome {
+                        case .blockedByPendingSync(let remaining):
+                            pendingSignOutCount = remaining
+                        case .failed(let message):
+                            pendingSignOutCount = nil
+                            appState.errorMessage = message
+                        case .signedOut:
+                            pendingSignOutCount = nil
+                        }
+                    }
+                }
+                Button("Vazgeç ve yine de çık", role: .destructive) {
+                    Task {
+                        let outcome = await appState.signOut(discardPending: true)
+                        pendingSignOutCount = nil
+                        if case .failed(let message) = outcome {
+                            appState.errorMessage = message
+                        }
+                    }
+                }
+                Button("İptal", role: .cancel) {
+                    pendingSignOutCount = nil
+                }
+            } message: {
+                if let count = pendingSignOutCount {
+                    Text("\(count) kayıt henüz sunucuya gönderilmedi. Çıkarsan bu cihazdaki yerel kopyalar temizlenir.")
+                }
+            }
+            .confirmationDialog("Hesabı kalıcı olarak sil", isPresented: $showDeleteAccountConfirm, titleVisibility: .visible) {
+                Button("Hesabımı sil", role: .destructive) {
+                    Task {
+                        deleteAccountError = nil
+                        let result = await appState.deleteMyAccount()
+                        if case .failure(let error) = result {
+                            deleteAccountError = appState.localizedBackendError(error)
+                        }
+                    }
+                }
+                Button("Vazgeç", role: .cancel) {}
+            } message: {
+                Text("Kişisel kayıtların ve adın silinecek. Üyesi olduğun ortak tablolarda doldurduğun dakikalar isimsiz sayı olarak kalacak. Sahip olduğun çok üyeli tablolar varsa önce sahipliği devretmelisin.")
+            }
         }
     }
 
@@ -122,7 +278,8 @@ struct ProfileTabView: View {
     }
 
     private func historyRow(_ event: GridEvent) -> some View {
-        HStack(spacing: 12) {
+        let syncStatus = appState.syncStatus(for: event.id)
+        return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("\(PeeGridFormatting.weekdayShort(event.localWeekday)) · \(PeeGridFormatting.time(hour: event.localHour, minute: event.localMinute))")
@@ -136,6 +293,13 @@ struct ProfileTabView: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Capsule().fill(PeeGridTheme.track(for: colorScheme)))
+                    }
+
+                    if appState.isSignedIn && (syncStatus == .pendingUpload || syncStatus == .pendingDelete) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Eşitleme bekliyor")
                     }
                 }
 

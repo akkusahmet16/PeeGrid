@@ -1,0 +1,4 @@
+// Copy to Config/Supabase.local.xcconfig (git-ignored) and fill with your project's public values.
+// Never place service_role or secret keys in this file or in the iOS app.
+SUPABASE_URL =
+SUPABASE_PUBLISHABLE_KEY =

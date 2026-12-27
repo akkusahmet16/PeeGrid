@@ -176,4 +176,19 @@ final class GridEngineTests: XCTestCase {
             XCTAssertNil(grid.hourSummary(weekday: weekday, hour: hour))
         }
     }
+
+    func testComputeFromSparseWeeklyCountsMatchesEventComputation() {
+        let fromEvents = GridEngine.compute(
+            events: [event(weekday: 0, hour: 14, minute: 37), event(weekday: 1, hour: 14, minute: 37)],
+            retainedWeeklyCounts: [877: 2, 10_079: 3]
+        )
+        let sparse = GridEngine.computeFromSparseWeeklyCounts(
+            activeWeeklyCounts: [877: 1, 2_317: 1, -1: 99, 10_080: 99],
+            retainedWeeklyCounts: [877: 2, 10_079: 3, 5: 0, 6: -2]
+        )
+        XCTAssertEqual(sparse, fromEvents)
+        XCTAssertEqual(sparse.dailyFilledCount, 2)
+        XCTAssertEqual(sparse.weeklyFilledCount, 3)
+        XCTAssertEqual(sparse.totalValidCount, 7)
+    }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 struct GridDetailView: View {
     let title: String
     let snapshot: GridSnapshot
+    var onInspectWeeklyMinute: ((Int) -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var viewMode: GridViewMode = .weekly
@@ -25,7 +26,7 @@ struct GridDetailView: View {
             Group {
                 switch viewMode {
                 case .weekly:
-                    WeeklyGridView(snapshot: snapshot)
+                    WeeklyGridView(snapshot: snapshot, onInspectWeeklyMinute: onInspectWeeklyMinute)
                 case .daily:
                     DailyGridView(snapshot: snapshot)
                 }

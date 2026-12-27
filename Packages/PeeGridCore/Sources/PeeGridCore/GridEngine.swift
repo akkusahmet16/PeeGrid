@@ -57,6 +57,30 @@ public enum GridEngine: Sendable, Equatable {
             weekly[index] += count
         }
 
+        return snapshot(fromWeeklyIntensities: weekly, celebrationRecord: celebrationRecord)
+    }
+
+    /// Computes a snapshot directly from sparse server-aggregated weekly cell counts
+    /// (active shares + anonymous retained counts) without requiring raw log records.
+    public static func computeFromSparseWeeklyCounts(
+        activeWeeklyCounts: [Int: Int],
+        retainedWeeklyCounts: [Int: Int] = [:],
+        celebrationRecord: AchievementCelebrationRecord = .init()
+    ) -> GridSnapshot {
+        var weekly = [Int](repeating: 0, count: GridConstants.weeklyCellCount)
+        for (index, count) in activeWeeklyCounts where weekly.indices.contains(index) && count > 0 {
+            weekly[index] += count
+        }
+        for (index, count) in retainedWeeklyCounts where weekly.indices.contains(index) && count > 0 {
+            weekly[index] += count
+        }
+        return snapshot(fromWeeklyIntensities: weekly, celebrationRecord: celebrationRecord)
+    }
+
+    private static func snapshot(
+        fromWeeklyIntensities weekly: [Int],
+        celebrationRecord: AchievementCelebrationRecord
+    ) -> GridSnapshot {
         var daily = [Int](repeating: 0, count: GridConstants.dailyCellCount)
         var weeklyFilled = 0
         var total = 0

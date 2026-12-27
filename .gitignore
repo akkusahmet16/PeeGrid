@@ -6,3 +6,4 @@ xcuserdata/
 *.xcuserstate
 *.moved-aside
 build/
+Config/Supabase.local.xcconfig

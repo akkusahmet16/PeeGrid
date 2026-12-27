@@ -13,15 +13,21 @@ public struct StoreSnapshotBundle: Sendable, Equatable {
     public let snapshot: GridSnapshot
     public let activeEvents: [GridEvent]
     public let pendingCelebrations: [AchievementCode]
+    public let syncStatuses: [UUID: LogSyncStatus]
+    public let pendingOutboxCount: Int
 
     public init(
         snapshot: GridSnapshot,
         activeEvents: [GridEvent],
-        pendingCelebrations: [AchievementCode]
+        pendingCelebrations: [AchievementCode],
+        syncStatuses: [UUID: LogSyncStatus] = [:],
+        pendingOutboxCount: Int = 0
     ) {
         self.snapshot = snapshot
         self.activeEvents = activeEvents
         self.pendingCelebrations = pendingCelebrations
+        self.syncStatuses = syncStatuses
+        self.pendingOutboxCount = pendingOutboxCount
     }
 }
 
@@ -35,7 +41,7 @@ public final class LocalPeeStore {
     public static let localUserIDDefaultsKey = "peegrid.localUserID"
 
     public let modelContainer: ModelContainer
-    public let localUserID: UUID
+    public private(set) var localUserID: UUID
 
     private var context: ModelContext { modelContainer.mainContext }
 
@@ -55,10 +61,15 @@ public final class LocalPeeStore {
         self.localUserID = localUserID
     }
 
+    public func switchActiveOwner(to newUserID: UUID) {
+        self.localUserID = newUserID
+    }
+
     public static func makePersistentContainer() throws -> ModelContainer {
         let schema = Schema([
             PeeLogModel.self,
-            CelebrationStateModel.self
+            CelebrationStateModel.self,
+            SyncOutboxModel.self
         ])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         return try ModelContainer(for: schema, configurations: [config])
@@ -67,7 +78,8 @@ public final class LocalPeeStore {
     public static func makePersistentContainer(at url: URL) throws -> ModelContainer {
         let schema = Schema([
             PeeLogModel.self,
-            CelebrationStateModel.self
+            CelebrationStateModel.self,
+            SyncOutboxModel.self
         ])
         let config = ModelConfiguration(url: url)
         return try ModelContainer(for: schema, configurations: [config])
@@ -76,7 +88,8 @@ public final class LocalPeeStore {
     public static func makeInMemoryContainer() throws -> ModelContainer {
         let schema = Schema([
             PeeLogModel.self,
-            CelebrationStateModel.self
+            CelebrationStateModel.self,
+            SyncOutboxModel.self
         ])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
@@ -101,6 +114,15 @@ public final class LocalPeeStore {
         return try context.fetch(descriptor).map { $0.toGridEvent() }
     }
 
+    public func fetchEvent(id: UUID) throws -> GridEvent? {
+        let owner = localUserID
+        let targetID = id
+        let descriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.id == targetID && $0.userID == owner }
+        )
+        return try context.fetch(descriptor).first?.toGridEvent()
+    }
+
     public func fetchActiveEventsSortedDesc() throws -> [GridEvent] {
         let owner = localUserID
         let descriptor = FetchDescriptor<PeeLogModel>(
@@ -110,10 +132,20 @@ public final class LocalPeeStore {
         return try context.fetch(descriptor).map { $0.toGridEvent() }
     }
 
+    public func countActiveEvents(for userID: UUID) throws -> Int {
+        let owner = userID
+        let descriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.userID == owner && $0.deletedAtUTC == nil }
+        )
+        return try context.fetchCount(descriptor)
+    }
+
     public func recordQuickTap(
         id: UUID = UUID(),
         now: Date = Date(),
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        enqueueSync: Bool = false,
+        targetMembershipIDs: [UUID] = []
     ) throws -> RecordResult {
         let eventResult = TimeResolver.makeEvent(
             id: id,
@@ -129,7 +161,12 @@ public final class LocalPeeStore {
             }
             throw LocalPeeStoreError.validation(.invalidLocalComponents)
         }
-        return try validateInsertAndCompute(candidate: candidate, now: now)
+        return try validateInsertAndCompute(
+            candidate: candidate,
+            now: now,
+            enqueueSync: enqueueSync,
+            targetMembershipIDs: targetMembershipIDs
+        )
     }
 
     public func recordManual(
@@ -141,7 +178,9 @@ public final class LocalPeeStore {
         minute: Int,
         timeZone: TimeZone,
         selectedUTCOffsetSeconds: Int? = nil,
-        now: Date = Date()
+        now: Date = Date(),
+        enqueueSync: Bool = false,
+        targetMembershipIDs: [UUID] = []
     ) throws -> RecordResult {
         let eventResult = TimeResolver.makeManualEvent(
             id: id,
@@ -161,12 +200,27 @@ public final class LocalPeeStore {
             }
             throw LocalPeeStoreError.validation(.invalidLocalComponents)
         }
-        return try validateInsertAndCompute(candidate: candidate, now: now)
+        return try validateInsertAndCompute(
+            candidate: candidate,
+            now: now,
+            enqueueSync: enqueueSync,
+            targetMembershipIDs: targetMembershipIDs
+        )
     }
 
     /// Directly inserts a pre-validated event owned by `localUserID`.
-    public func insertValidatedEvent(_ candidate: GridEvent, now: Date = Date()) throws -> RecordResult {
-        try validateInsertAndCompute(candidate: candidate, now: now)
+    public func insertValidatedEvent(
+        _ candidate: GridEvent,
+        now: Date = Date(),
+        enqueueSync: Bool = false,
+        targetMembershipIDs: [UUID] = []
+    ) throws -> RecordResult {
+        try validateInsertAndCompute(
+            candidate: candidate,
+            now: now,
+            enqueueSync: enqueueSync,
+            targetMembershipIDs: targetMembershipIDs
+        )
     }
 
     /// Atomically batch inserts events owned by `localUserID` (used for synthetic 1,440 / 10,080 verification).
@@ -207,10 +261,45 @@ public final class LocalPeeStore {
             if let model = try context.fetch(descriptor).first {
                 foundAny = true
                 if model.deletedAtUTC == nil {
+                    let previousSync = model.syncStatus
                     model.deletedAtUTC = now
-                    model.syncStatus = (model.syncStatus == .localOnly || model.syncStatus == .pendingUpload)
-                        ? .localOnly
-                        : .pendingDelete
+
+                    // Check if there is still an unsent upload job for this event.
+                    let jobDescriptor = FetchDescriptor<SyncOutboxModel>(
+                        predicate: #Predicate { $0.eventID == targetID && $0.ownerUserID == owner }
+                    )
+                    let existingJobs = try context.fetch(jobDescriptor)
+                    let unsentUploads = existingJobs.filter { $0.action == .upload && !$0.uploadStarted }
+                    let startedUploads = existingJobs.filter { $0.action == .upload && $0.uploadStarted }
+
+                    if !unsentUploads.isEmpty && startedUploads.isEmpty {
+                        // Scenario 09: deleting before transmission cancels upload cleanly.
+                        for job in unsentUploads {
+                            context.delete(job)
+                        }
+                        model.syncStatus = .localOnly
+                    } else if !startedUploads.isEmpty || previousSync == .synced || previousSync == .pendingDelete {
+                        // Upload may already have reached server; replace upload jobs with durable delete intent.
+                        for job in unsentUploads {
+                            context.delete(job)
+                        }
+                        for job in startedUploads {
+                            context.delete(job)
+                        }
+                        model.syncStatus = .pendingDelete
+                        if !existingJobs.contains(where: { $0.action == .delete }) {
+                            context.insert(
+                                SyncOutboxModel(
+                                    eventID: targetID,
+                                    ownerUserID: owner,
+                                    action: .delete,
+                                    createdAtUTC: now
+                                )
+                            )
+                        }
+                    } else {
+                        model.syncStatus = .localOnly
+                    }
                 }
             }
         }
@@ -221,6 +310,187 @@ public final class LocalPeeStore {
             let bundle = try stageCelebrationUpdatesAndComputeBundle(now: now)
             try context.save()
             return bundle
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    public func pendingOutboxJobs() throws -> [PendingOutboxJob] {
+        let owner = localUserID
+        let descriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.ownerUserID == owner },
+            sortBy: [SortDescriptor(\.createdAtUTC, order: .forward)]
+        )
+        return try context.fetch(descriptor).map(PendingOutboxJob.init(model:))
+    }
+
+    public func pendingOutboxCount() throws -> Int {
+        let owner = localUserID
+        let descriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.ownerUserID == owner }
+        )
+        return try context.fetchCount(descriptor)
+    }
+
+    public func markOutboxUploadStarted(jobID: UUID) throws {
+        let targetJobID = jobID
+        let owner = localUserID
+        let descriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.jobID == targetJobID && $0.ownerUserID == owner }
+        )
+        guard let job = try context.fetch(descriptor).first else { return }
+        if !job.uploadStarted {
+            job.uploadStarted = true
+            do {
+                try context.save()
+            } catch {
+                context.rollback()
+                throw error
+            }
+        }
+    }
+
+    public func pendingDeleteCount() throws -> Int {
+        let owner = localUserID
+        let deleteAction = SyncOutboxAction.delete.rawValue
+        let descriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.ownerUserID == owner && $0.actionRaw == deleteAction }
+        )
+        return try context.fetchCount(descriptor)
+    }
+
+    public func markOutboxJobCompleted(
+        jobID: UUID,
+        eventID: UUID,
+        newLogStatus: LogSyncStatus
+    ) throws {
+        let targetJobID = jobID
+        let targetEventID = eventID
+        let owner = localUserID
+
+        let jobDescriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.jobID == targetJobID && $0.ownerUserID == owner }
+        )
+        if let job = try context.fetch(jobDescriptor).first {
+            context.delete(job)
+        }
+
+        let logDescriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.id == targetEventID && $0.userID == owner }
+        )
+        if let log = try context.fetch(logDescriptor).first {
+            log.syncStatus = newLogStatus
+        }
+
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    public func markOutboxJobFailed(jobID: UUID, errorMessage: String) throws {
+        let targetJobID = jobID
+        let owner = localUserID
+        let descriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.jobID == targetJobID && $0.ownerUserID == owner }
+        )
+        guard let job = try context.fetch(descriptor).first else { return }
+        job.attemptCount += 1
+        job.lastError = errorMessage
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// Migrates anonymous local logs to an authenticated account with personal-only upload jobs.
+    /// Never retroactively shares migrated logs to any friend grid.
+    @discardableResult
+    public func migrateAnonymousLogs(
+        from anonymousUserID: UUID,
+        to authenticatedUserID: UUID,
+        now: Date = Date()
+    ) throws -> Int {
+        guard anonymousUserID != authenticatedUserID else { return 0 }
+        let oldOwner = anonymousUserID
+        let newOwner = authenticatedUserID
+
+        let anonDescriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.userID == oldOwner }
+        )
+        let anonLogs = try context.fetch(anonDescriptor)
+        let existingDescriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.userID == newOwner && $0.deletedAtUTC == nil }
+        )
+        var occupiedMinutes = Set(try context.fetch(existingDescriptor).map(\.utcMinuteEpoch))
+
+        var migratedCount = 0
+        for log in anonLogs {
+            if log.deletedAtUTC != nil {
+                context.delete(log)
+                continue
+            }
+            // Skip duplicate UTC minutes already owned by the target account.
+            if occupiedMinutes.contains(log.utcMinuteEpoch) {
+                context.delete(log)
+                continue
+            }
+            occupiedMinutes.insert(log.utcMinuteEpoch)
+            log.userID = newOwner
+            log.syncStatus = .pendingUpload
+            context.insert(
+                SyncOutboxModel(
+                    eventID: log.id,
+                    ownerUserID: newOwner,
+                    action: .upload,
+                    targetMembershipIDs: [],
+                    createdAtUTC: now
+                )
+            )
+            migratedCount += 1
+        }
+
+        do {
+            let oldCelebrationKey = Self.personalGridKey(for: oldOwner)
+            if let oldCelebration = try fetchCelebrationModel(gridKey: oldCelebrationKey) {
+                context.delete(oldCelebration)
+            }
+            try context.save()
+            return migratedCount
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// Removes all local records, outbox jobs, and celebration state for a specific account on sign-out.
+    public func clearUserData(for userID: UUID) throws {
+        let owner = userID
+        let logDescriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.userID == owner }
+        )
+        for model in try context.fetch(logDescriptor) {
+            context.delete(model)
+        }
+
+        let jobDescriptor = FetchDescriptor<SyncOutboxModel>(
+            predicate: #Predicate { $0.ownerUserID == owner }
+        )
+        for job in try context.fetch(jobDescriptor) {
+            context.delete(job)
+        }
+
+        if let celebration = try fetchCelebrationModel(gridKey: Self.personalGridKey(for: owner)) {
+            context.delete(celebration)
+        }
+
+        do {
+            try context.save()
         } catch {
             context.rollback()
             throw error
@@ -258,7 +528,7 @@ public final class LocalPeeStore {
 
     /// Read-only snapshot load (never mutates database).
     public func loadSnapshotBundle() throws -> StoreSnapshotBundle {
-        let activeEvents = try fetchActiveEventsSortedDesc()
+        let (activeEvents, statuses) = try fetchActiveModelsWithStatuses()
         let celebrationModel = try fetchCelebrationModel(gridKey: personalGridKey)
         let record = celebrationModel?.toRecord() ?? AchievementCelebrationRecord()
         let snapshot = GridEngine.compute(
@@ -266,10 +536,13 @@ public final class LocalPeeStore {
             retainedWeeklyCounts: [:],
             celebrationRecord: record
         )
+        let outboxCount = try pendingOutboxCount()
         return StoreSnapshotBundle(
             snapshot: snapshot,
             activeEvents: activeEvents,
-            pendingCelebrations: celebrationModel?.pendingCodes ?? []
+            pendingCelebrations: celebrationModel?.pendingCodes ?? [],
+            syncStatuses: statuses,
+            pendingOutboxCount: outboxCount
         )
     }
 
@@ -278,12 +551,34 @@ public final class LocalPeeStore {
         try loadSnapshotBundle().snapshot
     }
 
-    private func validateInsertAndCompute(candidate: GridEvent, now: Date) throws -> RecordResult {
+    private func fetchActiveModelsWithStatuses() throws -> ([GridEvent], [UUID: LogSyncStatus]) {
+        let owner = localUserID
+        let descriptor = FetchDescriptor<PeeLogModel>(
+            predicate: #Predicate { $0.userID == owner && $0.deletedAtUTC == nil },
+            sortBy: [SortDescriptor(\.occurredAtUTC, order: .reverse)]
+        )
+        let models = try context.fetch(descriptor)
+        var events: [GridEvent] = []
+        var statuses: [UUID: LogSyncStatus] = [:]
+        events.reserveCapacity(models.count)
+        statuses.reserveCapacity(models.count)
+        for model in models {
+            events.append(model.toGridEvent())
+            statuses[model.id] = model.syncStatus
+        }
+        return (events, statuses)
+    }
+
+    private func validateInsertAndCompute(
+        candidate: GridEvent,
+        now: Date,
+        enqueueSync: Bool,
+        targetMembershipIDs: [UUID]
+    ) throws -> RecordResult {
         guard candidate.userID == localUserID else {
             throw LocalPeeStoreError.foreignOwner
         }
 
-        // Targeted predicates avoid materializing full deleted history.
         let targetID = candidate.id
         let idDescriptor = FetchDescriptor<PeeLogModel>(
             predicate: #Predicate { $0.id == targetID }
@@ -304,8 +599,21 @@ public final class LocalPeeStore {
         let validation = GridEngine.validateNewEvent(candidate, against: relevantExisting, now: now)
         switch validation {
         case .success(let validEvent):
-            let model = PeeLogModel(from: validEvent, syncStatus: .localOnly, createdAtUTC: now)
+            let initialStatus: LogSyncStatus = enqueueSync ? .pendingUpload : .localOnly
+            let model = PeeLogModel(from: validEvent, syncStatus: initialStatus, createdAtUTC: now)
             context.insert(model)
+            if enqueueSync {
+                let uniqueTargets = Array(Set(targetMembershipIDs))
+                context.insert(
+                    SyncOutboxModel(
+                        eventID: validEvent.id,
+                        ownerUserID: localUserID,
+                        action: .upload,
+                        targetMembershipIDs: uniqueTargets,
+                        createdAtUTC: now
+                    )
+                )
+            }
             do {
                 let bundle = try stageCelebrationUpdatesAndComputeBundle(now: now)
                 try context.save()
@@ -326,9 +634,8 @@ public final class LocalPeeStore {
         }
     }
 
-    /// Computes snapshot from current context (including staged mutations) and stages celebration latch/pending flags.
     private func stageCelebrationUpdatesAndComputeBundle(now: Date) throws -> StoreSnapshotBundle {
-        let activeEvents = try fetchActiveEventsSortedDesc()
+        let (activeEvents, statuses) = try fetchActiveModelsWithStatuses()
         let key = personalGridKey
         let celebrationModel = try fetchCelebrationModel(gridKey: key)
         let previousRecord = celebrationModel?.toRecord() ?? AchievementCelebrationRecord()
@@ -364,10 +671,13 @@ public final class LocalPeeStore {
             }
         }
 
+        let outboxCount = try pendingOutboxCount()
         return StoreSnapshotBundle(
             snapshot: snapshot,
             activeEvents: activeEvents,
-            pendingCelebrations: pending
+            pendingCelebrations: pending,
+            syncStatuses: statuses,
+            pendingOutboxCount: outboxCount
         )
     }
 

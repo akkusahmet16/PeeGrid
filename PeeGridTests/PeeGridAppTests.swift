@@ -1,5 +1,6 @@
 import Foundation
 import PeeGridCore
+import PeeGridSync
 import SwiftData
 import XCTest
 @testable import PeeGrid
@@ -283,5 +284,212 @@ final class PeeGridAppTests: XCTestCase {
         XCTAssertEqual(state.undoBanner, banner)
         XCTAssertNotNil(state.statusNotice)
         XCTAssertEqual(state.recentActiveEvents.count, 1)
+    }
+
+    // MARK: - Milestone 2 Integration Tests
+
+    private final class TestClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: Date
+
+        init(_ initial: Date) {
+            self.current = initial
+        }
+
+        func now() -> Date {
+            lock.lock()
+            defer { lock.unlock() }
+            return current
+        }
+
+        func set(_ date: Date) {
+            lock.lock()
+            defer { lock.unlock() }
+            self.current = date
+        }
+    }
+
+    func testOfflineUndoBeforeSyncCancelsOutboxLeavesZeroServerTrace() async throws {
+        let clock = TestClock(now)
+        let server = LocalMultiUserServer(clock: { clock.now() })
+        let client = server.makeClient()
+        let store = try makeStore()
+        let state = AppState(store: store, backend: client, defaults: makeEphemeralDefaults())
+        defer { state.dismissUndoBanner(); state.clearNotice() }
+
+        try await state.signUp(
+            email: "ahmet@peegrid.test",
+            password: "password123",
+            username: "ahmet",
+            migrateLocalLogs: false
+        ).get()
+
+        let grid = try await state.createGrid(name: "Sabahçılar", inviteeIDs: []).get()
+
+        let tapTime = clock.now().addingTimeInterval(60)
+        clock.set(tapTime)
+        let record = try store.recordQuickTap(
+            now: tapTime,
+            timeZone: utc,
+            enqueueSync: true,
+            targetMembershipIDs: [grid.myMembershipID]
+        )
+        guard case .recorded(let event, let afterTap) = record else {
+            return XCTFail("Expected recorded event")
+        }
+        XCTAssertEqual(afterTap.pendingOutboxCount, 1)
+
+        let afterUndo = try store.softDelete(eventID: event.id, now: tapTime.addingTimeInterval(5))
+        XCTAssertEqual(afterUndo.pendingOutboxCount, 0)
+        XCTAssertEqual(afterUndo.snapshot.totalValidCount, 0)
+
+        await state.syncOutbox()
+        let detail = try await client.getGridDetail(gridID: grid.id)
+        XCTAssertEqual(detail.snapshot.totalValidCount, 0)
+        XCTAssertEqual(detail.snapshot.weeklyFilledCount, 0)
+    }
+
+    func testUndoAfterUploadStartedEnqueuesDurableDelete() async throws {
+        let store = try makeStore()
+        let record = try store.recordQuickTap(
+            now: now,
+            timeZone: utc,
+            enqueueSync: true,
+            targetMembershipIDs: []
+        )
+        guard case .recorded(let event, _) = record else {
+            return XCTFail("Expected recorded event")
+        }
+        let jobsBefore = try store.pendingOutboxJobs()
+        XCTAssertEqual(jobsBefore.count, 1)
+        try store.markOutboxUploadStarted(jobID: jobsBefore[0].id)
+
+        _ = try store.softDelete(eventID: event.id, now: now.addingTimeInterval(5))
+        let jobsAfter = try store.pendingOutboxJobs()
+        XCTAssertEqual(jobsAfter.count, 1)
+        XCTAssertEqual(jobsAfter[0].action, .delete)
+        XCTAssertEqual(jobsAfter[0].eventID, event.id)
+        XCTAssertEqual(try store.pendingDeleteCount(), 1)
+    }
+
+    func testSignOutBlockedWhilePendingSyncThenSucceedsAfterDiscard() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow })
+        let client = server.makeClient()
+        let store = try makeStore()
+        let anonymousID = store.localUserID
+        let state = AppState(store: store, backend: client, anonymousUserID: anonymousID, defaults: makeEphemeralDefaults())
+
+        try await state.signUp(
+            email: "ece@peegrid.test",
+            password: "password123",
+            username: "ece",
+            migrateLocalLogs: false
+        ).get()
+        let signedInID = try XCTUnwrap(state.authSession?.userID)
+
+        _ = try store.recordQuickTap(now: baseNow, timeZone: utc, enqueueSync: true, targetMembershipIDs: [])
+        let blocked = await state.signOut(discardPending: false)
+        XCTAssertEqual(blocked, .blockedByPendingSync(count: 1))
+        XCTAssertEqual(state.authSession?.userID, signedInID)
+
+        let discarded = await state.signOut(discardPending: true)
+        XCTAssertEqual(discarded, .signedOut)
+        XCTAssertNil(state.authSession)
+        XCTAssertEqual(store.localUserID, anonymousID)
+        XCTAssertEqual(try store.pendingOutboxCount(), 0)
+    }
+
+    func testAnonymousMigrationTransfersLogsAsPersonalOnly() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow.addingTimeInterval(300) })
+        let client = server.makeClient()
+        let store = try makeStore()
+        let anonymousID = store.localUserID
+        let state = AppState(store: store, backend: client, anonymousUserID: anonymousID, defaults: makeEphemeralDefaults())
+
+        _ = try store.recordQuickTap(now: baseNow, timeZone: utc)
+        _ = try store.recordQuickTap(now: baseNow.addingTimeInterval(120), timeZone: utc)
+        XCTAssertEqual(state.anonymousLogCount, 2)
+
+        try await state.signUp(
+            email: "mig@peegrid.test",
+            password: "password123",
+            username: "mig_user",
+            migrateLocalLogs: true
+        ).get()
+        XCTAssertEqual(state.anonymousLogCount, 0)
+        XCTAssertEqual(state.snapshot.totalValidCount, 2)
+        XCTAssertEqual(try store.pendingOutboxCount(), 0)
+        XCTAssertTrue(state.recentActiveEvents.allSatisfy { state.syncStatus(for: $0.id) == .synced })
+    }
+
+    func testTwoUserEndToEndSyncAndDepartureRetainsAnonymousCount() async throws {
+        let clock = TestClock(now)
+        let server = LocalMultiUserServer(clock: { clock.now() })
+
+        let ahmetClient = server.makeClient()
+        let ahmetStore = try makeStore()
+        let ahmet = AppState(store: ahmetStore, backend: ahmetClient, defaults: makeEphemeralDefaults())
+        defer { ahmet.dismissUndoBanner(); ahmet.clearNotice() }
+
+        let eceClient = server.makeClient()
+        let eceStore = try makeStore()
+        let ece = AppState(store: eceStore, backend: eceClient, defaults: makeEphemeralDefaults())
+        defer { ece.dismissUndoBanner(); ece.clearNotice() }
+
+        try await ahmet.signUp(email: "ahmet@t.test", password: "password123", username: "ahmet", migrateLocalLogs: false).get()
+        try await ece.signUp(email: "ece@t.test", password: "password123", username: "ece", migrateLocalLogs: false).get()
+        try await ahmet.sendFriendRequest(username: "ece").get()
+
+        await ece.refreshSocialState()
+        let req = try XCTUnwrap(ece.friendships.first)
+        await ece.respondFriendRequest(friendshipID: req.id, accept: true)
+        await ahmet.refreshSocialState()
+
+        let eceID = try XCTUnwrap(ece.authSession?.userID)
+        let grid = try await ahmet.createGrid(name: "Ortak", inviteeIDs: [eceID]).get()
+
+        await ece.refreshSocialState()
+        let invite = try XCTUnwrap(ece.pendingInvites.first)
+        await ece.respondInvite(inviteID: invite.id, accept: true)
+        let eceMembershipID = try XCTUnwrap(ece.sharedGrids.first?.myMembershipID)
+
+        let tapTime = clock.now().addingTimeInterval(60)
+        clock.set(tapTime)
+        let ahmetEvent = try TimeResolver.makeEvent(userID: try XCTUnwrap(ahmet.authSession?.userID), occurredAtUTC: tapTime, timeZone: utc, now: tapTime).get()
+        let eceEvent = try TimeResolver.makeEvent(userID: eceID, occurredAtUTC: tapTime, timeZone: utc, now: tapTime).get()
+        _ = try ahmetStore.insertValidatedEvent(ahmetEvent, now: tapTime, enqueueSync: true, targetMembershipIDs: [grid.myMembershipID])
+        _ = try eceStore.insertValidatedEvent(eceEvent, now: tapTime, enqueueSync: true, targetMembershipIDs: [eceMembershipID])
+
+        await ahmet.syncOutbox()
+        await ece.syncOutbox()
+
+        let maybeBeforeLeave = await ahmet.loadSharedGridDetail(gridID: grid.id)
+        let beforeLeave = try XCTUnwrap(maybeBeforeLeave)
+        XCTAssertEqual(beforeLeave.snapshot.weeklyFilledCount, 1)
+        XCTAssertEqual(beforeLeave.snapshot.totalValidCount, 2)
+
+        try await ece.leaveOrRemoveMembership(membershipID: eceMembershipID, gridID: grid.id).get()
+
+        let maybeAfterLeave = await ahmet.loadSharedGridDetail(gridID: grid.id)
+        let afterLeave = try XCTUnwrap(maybeAfterLeave)
+        XCTAssertEqual(afterLeave.snapshot.weeklyFilledCount, 1)
+        XCTAssertEqual(afterLeave.snapshot.totalValidCount, 2)
+
+        let maybeBreakdown = await ahmet.loadMinuteBreakdown(gridID: grid.id, weeklyIndex: ahmetEvent.weeklyIndex)
+        let breakdown = try XCTUnwrap(maybeBreakdown)
+        XCTAssertEqual(breakdown.totalCount, 2)
+        XCTAssertEqual(breakdown.retainedFormerMembersCount, 1)
+        XCTAssertEqual(breakdown.contributors.map(\.username), ["ahmet"])
+    }
+
+    private func makeEphemeralDefaults() -> UserDefaults {
+        let suite = "com.peegrid.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: suite)
+        }
+        return defaults
     }
 }

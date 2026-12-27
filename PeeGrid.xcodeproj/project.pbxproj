@@ -26,8 +26,17 @@
 		A10000170000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000170000000000000001 /* Assets.xcassets */; };
 		A10000180000000000000001 /* PeeGridCore in Frameworks */ = {isa = PBXBuildFile; productRef = F10000010000000000000001 /* PeeGridCore */; };
 		A10000190000000000000001 /* PeeGridSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000190000000000000001 /* PeeGridSmokeTests.swift */; };
-		A10000210000000000000001 /* PeeGridAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000220000000000000001 /* PeeGridAppTests.swift */; };
 		A10000200000000000000001 /* PeeGridCore in Frameworks */ = {isa = PBXBuildFile; productRef = F10000020000000000000001 /* PeeGridCore */; };
+		A10000210000000000000001 /* PeeGridAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000220000000000000001 /* PeeGridAppTests.swift */; };
+		A10000220000000000000001 /* KeychainSessionStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000230000000000000001 /* KeychainSessionStorage.swift */; };
+		A10000230000000000000001 /* SyncOutboxModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000240000000000000001 /* SyncOutboxModel.swift */; };
+		A10000240000000000000001 /* AuthSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000250000000000000001 /* AuthSheet.swift */; };
+		A10000250000000000000001 /* FriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000260000000000000001 /* FriendsView.swift */; };
+		A10000260000000000000001 /* CreateGridSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000270000000000000001 /* CreateGridSheet.swift */; };
+		A10000270000000000000001 /* SharedGridDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000280000000000000001 /* SharedGridDetailView.swift */; };
+		A10000280000000000000001 /* GridSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000290000000000000001 /* GridSettingsSheet.swift */; };
+		A10000290000000000000001 /* PeeGridSync in Frameworks */ = {isa = PBXBuildFile; productRef = F10000030000000000000001 /* PeeGridSync */; };
+		A10000300000000000000001 /* PeeGridSync in Frameworks */ = {isa = PBXBuildFile; productRef = F10000040000000000000001 /* PeeGridSync */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -60,9 +69,16 @@
 		B10000170000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000180000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000190000000000000001 /* PeeGridSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridSmokeTests.swift; sourceTree = "<group>"; };
-		B10000220000000000000001 /* PeeGridAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridAppTests.swift; sourceTree = "<group>"; };
 		B10000200000000000000001 /* PeeGrid.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PeeGrid.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000210000000000000001 /* PeeGridTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PeeGridTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000220000000000000001 /* PeeGridAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeeGridAppTests.swift; sourceTree = "<group>"; };
+		B10000230000000000000001 /* KeychainSessionStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainSessionStorage.swift; sourceTree = "<group>"; };
+		B10000240000000000000001 /* SyncOutboxModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncOutboxModel.swift; sourceTree = "<group>"; };
+		B10000250000000000000001 /* AuthSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthSheet.swift; sourceTree = "<group>"; };
+		B10000260000000000000001 /* FriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendsView.swift; sourceTree = "<group>"; };
+		B10000270000000000000001 /* CreateGridSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateGridSheet.swift; sourceTree = "<group>"; };
+		B10000280000000000000001 /* SharedGridDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedGridDetailView.swift; sourceTree = "<group>"; };
+		B10000290000000000000001 /* GridSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridSettingsSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -71,6 +87,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000180000000000000001 /* PeeGridCore in Frameworks */,
+				A10000290000000000000001 /* PeeGridSync in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -79,6 +96,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000200000000000000001 /* PeeGridCore in Frameworks */,
+				A10000300000000000000001 /* PeeGridSync in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -131,6 +149,8 @@
 				B10000050000000000000001 /* PeeLogModel.swift */,
 				B10000060000000000000001 /* CelebrationStateModel.swift */,
 				B10000070000000000000001 /* LocalPeeStore.swift */,
+				B10000230000000000000001 /* KeychainSessionStorage.swift */,
+				B10000240000000000000001 /* SyncOutboxModel.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
@@ -142,6 +162,9 @@
 				G10000080000000000000001 /* ManualEntry */,
 				G10000090000000000000001 /* Grids */,
 				G10000120000000000000001 /* Profile */,
+				G10000130000000000000001 /* Auth */,
+				G10000140000000000000001 /* Friends */,
+				G10000150000000000000001 /* SharedGrids */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -201,6 +224,32 @@
 			path = Profile;
 			sourceTree = "<group>";
 		};
+		G10000130000000000000001 /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				B10000250000000000000001 /* AuthSheet.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		G10000140000000000000001 /* Friends */ = {
+			isa = PBXGroup;
+			children = (
+				B10000260000000000000001 /* FriendsView.swift */,
+			);
+			path = Friends;
+			sourceTree = "<group>";
+		};
+		G10000150000000000000001 /* SharedGrids */ = {
+			isa = PBXGroup;
+			children = (
+				B10000270000000000000001 /* CreateGridSheet.swift */,
+				B10000280000000000000001 /* SharedGridDetailView.swift */,
+				B10000290000000000000001 /* GridSettingsSheet.swift */,
+			);
+			path = SharedGrids;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -219,6 +268,7 @@
 			name = PeeGrid;
 			packageProductDependencies = (
 				F10000010000000000000001 /* PeeGridCore */,
+				F10000030000000000000001 /* PeeGridSync */,
 			);
 			productName = PeeGrid;
 			productReference = B10000200000000000000001 /* PeeGrid.app */;
@@ -239,6 +289,7 @@
 			name = PeeGridTests;
 			packageProductDependencies = (
 				F10000020000000000000001 /* PeeGridCore */,
+				F10000040000000000000001 /* PeeGridSync */,
 			);
 			productName = PeeGridTests;
 			productReference = B10000210000000000000001 /* PeeGridTests.xctest */;
@@ -275,6 +326,7 @@
 			mainGroup = G10000010000000000000001;
 			packageReferences = (
 				F20000010000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridCore" */,
+				F20000020000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridSync" */,
 			);
 			productRefGroup = G10000110000000000000001 /* Products */;
 			projectDirPath = "";
@@ -318,6 +370,13 @@
 				A10000140000000000000001 /* WeeklyGridViews.swift in Sources */,
 				A10000150000000000000001 /* DailyGridViews.swift in Sources */,
 				A10000160000000000000001 /* ProfileTabView.swift in Sources */,
+				A10000220000000000000001 /* KeychainSessionStorage.swift in Sources */,
+				A10000230000000000000001 /* SyncOutboxModel.swift in Sources */,
+				A10000240000000000000001 /* AuthSheet.swift in Sources */,
+				A10000250000000000000001 /* FriendsView.swift in Sources */,
+				A10000260000000000000001 /* CreateGridSheet.swift in Sources */,
+				A10000270000000000000001 /* SharedGridDetailView.swift in Sources */,
+				A10000280000000000000001 /* GridSettingsSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -386,6 +445,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_LANGUAGE = tr;
+				DEVELOPMENT_TEAM = 99Q44XSMVP;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PeeGridApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -412,6 +472,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_LANGUAGE = tr;
+				DEVELOPMENT_TEAM = 99Q44XSMVP;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PeeGridApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -507,6 +568,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/PeeGridCore;
 		};
+		F20000020000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridSync" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/PeeGridSync;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -520,8 +585,17 @@
 			package = F20000010000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridCore" */;
 			productName = PeeGridCore;
 		};
+		F10000030000000000000001 /* PeeGridSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F20000020000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridSync" */;
+			productName = PeeGridSync;
+		};
+		F10000040000000000000001 /* PeeGridSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F20000020000000000000001 /* XCLocalSwiftPackageReference "Packages/PeeGridSync" */;
+			productName = PeeGridSync;
+		};
 /* End XCSwiftPackageProductDependency section */
-
 	};
 	rootObject = E10000010000000000000001 /* Project object */;
 }

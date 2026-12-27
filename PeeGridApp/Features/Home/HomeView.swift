@@ -62,7 +62,7 @@ struct HomeView: View {
                 ManualEntrySheet(appState: appState)
             }
             .sheet(isPresented: $isShowingTargets) {
-                TargetSelectionSheet()
+                TargetSelectionSheet(appState: appState)
             }
         }
     }
@@ -97,7 +97,7 @@ struct HomeView: View {
                     .fill(PeeGridTheme.accent)
                     .frame(width: 8, height: 8)
 
-                Text("Kişisel")
+                Text(appState.targetSummaryLabel)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
 
@@ -117,7 +117,7 @@ struct HomeView: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Hedef tablo: Kişisel")
+        .accessibilityLabel("Hedef tablo: \(appState.targetSummaryLabel)")
         .accessibilityHint("Hedef tabloları görmek için dokun")
     }
 

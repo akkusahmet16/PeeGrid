@@ -1,3 +1,4 @@
+import PeeGridSync
 import SwiftData
 import SwiftUI
 
@@ -26,11 +27,28 @@ struct PeeGridApp: App {
                 guard appState == nil, initializationError == nil else { return }
                 do {
                     let container = try LocalPeeStore.makePersistentContainer()
-                    let userID = LocalPeeStore.resolveLocalUserID()
-                    let store = LocalPeeStore(modelContainer: container, localUserID: userID)
-                    let state = AppState(store: store)
-                    state.load()
+                    let anonymousUserID = LocalPeeStore.resolveLocalUserID()
+                    let store = LocalPeeStore(modelContainer: container, localUserID: anonymousUserID)
+
+                    let backend: (any PeeGridBackendClient)?
+                    if let config = SupabaseConfiguration.fromBundle() {
+                        backend = SupabaseHTTPClient(
+                            configuration: config,
+                            sessionStorage: KeychainSessionStorage()
+                        )
+                    } else {
+                        backend = nil
+                    }
+
+                    let state = AppState(
+                        store: store,
+                        backend: backend,
+                        anonymousUserID: anonymousUserID
+                    )
+                    // Resolve active owner BEFORE exposing logging controls so fast taps never strand logs.
+                    await state.resolveInitialOwnerAndLoad()
                     appState = state
+                    await state.refreshAfterLaunch()
                 } catch {
                     initializationError = error.localizedDescription
                 }
