@@ -5,6 +5,8 @@ public enum BackendError: Error, Sendable, Equatable {
     case unauthenticated
     case invalidCredentials
     case emailAlreadyInUse
+    case emailVerificationRequired
+    case invalidVerificationCode
     case usernameTaken
     case invalidUsername
     case notFound
@@ -68,6 +70,8 @@ public final class InMemorySessionStorage: SessionStorage, @unchecked Sendable {
 public protocol PeeGridBackendClient: Sendable {
     func currentSession() async -> AuthSession?
     func signUp(email: String, password: String, username: String) async throws -> AuthSession
+    func verifySignUpOTP(email: String, code: String, username: String) async throws -> AuthSession
+    func resendSignUpOTP(email: String) async throws
     func signIn(email: String, password: String) async throws -> AuthSession
     func signOut() async throws
     func updateUsername(_ username: String) async throws -> UserProfile

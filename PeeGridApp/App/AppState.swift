@@ -216,6 +216,60 @@ public final class AppState {
         }
     }
 
+    public func verifySignUpOTP(
+        email: String,
+        code: String,
+        username: String,
+        migrateLocalLogs: Bool
+    ) async -> Result<Void, BackendError> {
+        guard let backend else {
+            return .failure(.serverError("Supabase bağlantısı henüz yapılandırılmadı."))
+        }
+        guard !isAuthBusy else {
+            return .failure(.conflict("İşlem zaten devam ediyor."))
+        }
+        isAuthBusy = true
+        defer { isAuthBusy = false }
+
+        do {
+            let session = try await backend.verifySignUpOTP(
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                code: code.trimmingCharacters(in: .whitespacesAndNewlines),
+                username: username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            )
+            try applyAuthenticatedSession(session, migrateLocalLogs: migrateLocalLogs)
+            await refreshSocialState()
+            if migrateLocalLogs {
+                await syncOutbox()
+            }
+            return .success(())
+        } catch let error as BackendError {
+            return .failure(error)
+        } catch {
+            return .failure(.serverError(error.localizedDescription))
+        }
+    }
+
+    public func resendSignUpOTP(email: String) async -> Result<Void, BackendError> {
+        guard let backend else {
+            return .failure(.serverError("Supabase bağlantısı henüz yapılandırılmadı."))
+        }
+        guard !isAuthBusy else {
+            return .failure(.conflict("İşlem zaten devam ediyor."))
+        }
+        isAuthBusy = true
+        defer { isAuthBusy = false }
+
+        do {
+            try await backend.resendSignUpOTP(email: email.trimmingCharacters(in: .whitespacesAndNewlines))
+            return .success(())
+        } catch let error as BackendError {
+            return .failure(error)
+        } catch {
+            return .failure(.serverError(error.localizedDescription))
+        }
+    }
+
     public func signIn(
         email: String,
         password: String,
@@ -995,6 +1049,10 @@ public final class AppState {
             return "E-posta veya şifre hatalı."
         case .emailAlreadyInUse:
             return "Bu e-posta adresi zaten kayıtlı."
+        case .emailVerificationRequired:
+            return "E-posta adresine gönderilen 6 haneli doğrulama kodunu gir."
+        case .invalidVerificationCode:
+            return "Doğrulama kodu geçersiz veya süresi dolmuş."
         case .usernameTaken:
             return "Bu kullanıcı adı alınmış."
         case .invalidUsername:

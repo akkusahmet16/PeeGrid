@@ -143,12 +143,42 @@ final class SupabaseHTTPClientTests: XCTestCase {
         let (api, script) = client(Reply(#"{"id":"\#(id)"}"#))
         do {
             _ = try await api.signUp(email: email, password: "test", username: "ece")
-            XCTFail("Expected confirmation")
-        } catch BackendError.serverError(let message) {
-            XCTAssertTrue(message.lowercased().contains("confirmation"))
+            XCTFail("Expected emailVerificationRequired")
+        } catch BackendError.emailVerificationRequired {
+            // Expected when Supabase Confirm Email is enabled.
         }
         XCTAssertEqual(script.requests.count, 1)
         XCTAssertNil(storage.load())
+    }
+
+    func testVerifySignUpOTPAndResendFlow() async throws {
+        let (api, script) = client(
+            token,
+            Reply(#"{"id":"\#(id)","username":"ece"}"#),
+            Reply("{}"),
+            Reply(#"{"error_code":"otp_expired","msg":"Token has expired or is invalid"}"#, status: 403)
+        )
+        let session = try await api.verifySignUpOTP(email: email, code: "123456", username: "Ece")
+        XCTAssertEqual(session.username, "ece")
+        XCTAssertEqual(storage.load(), session)
+
+        try await api.resendSignUpOTP(email: email)
+
+        do {
+            _ = try await api.verifySignUpOTP(email: email, code: "000000", username: "Ece")
+            XCTFail("Expected invalidVerificationCode")
+        } catch BackendError.invalidVerificationCode {
+            // Expected mapping.
+        }
+
+        let requests = script.requests
+        XCTAssertEqual(requests.count, 4)
+        check(requests[0], "/auth/v1/verify")
+        XCTAssertEqual(try body(requests[0]), ["email": email, "token": "123456", "type": "signup"])
+        check(requests[1], "/rest/v1/rpc/upsert_my_profile", bearer: "new")
+        check(requests[2], "/auth/v1/resend")
+        XCTAssertEqual(try body(requests[2]), ["type": "signup", "email": email])
+        check(requests[3], "/auth/v1/verify")
     }
 
     func testPasswordGrantAndOwnProfile() async throws {

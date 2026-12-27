@@ -68,6 +68,10 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
             if ["user_already_exists", "email_exists"].contains(code) || reason.contains("already registered") {
                 return .emailAlreadyInUse
             }
+            if ["otp_expired", "otp_disabled", "token_expired"].contains(code)
+                || (path.hasSuffix("/verify") && (reason.contains("expired") || reason.contains("invalid"))) {
+                return .invalidVerificationCode
+            }
         }
         switch reason {
         case "owner_must_transfer_or_delete": return .ownerMustTransferOrDeleteFirst
@@ -126,7 +130,7 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         let response: TokenResponse = try decode(await send(request))
         guard let access = response.access_token, !access.isEmpty else {
             if request.url?.path == "/auth/v1/signup" {
-                throw BackendError.serverError("Email confirmation required. Confirm your email before signing in.")
+                throw BackendError.emailVerificationRequired
             }
             throw BackendError.unauthenticated
         }
@@ -209,6 +213,27 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         _ = try await updateUsername(username)
         guard let result = storage.load(), result.userID == session.userID else { throw BackendError.unauthenticated }
         return result
+    }
+
+    public func verifySignUpOTP(email: String, code: String, username: String) async throws -> AuthSession {
+        let verify = try request("/auth/v1/verify", [
+            "email": email,
+            "token": code,
+            "type": "signup"
+        ])
+        let session = try await token(verify, email: email)
+        try storage.save(session)
+        _ = try await updateUsername(username)
+        guard let result = storage.load(), result.userID == session.userID else { throw BackendError.unauthenticated }
+        return result
+    }
+
+    public func resendSignUpOTP(email: String) async throws {
+        let resend = try request("/auth/v1/resend", [
+            "type": "signup",
+            "email": email
+        ])
+        _ = try await send(resend)
     }
 
     public func signIn(email: String, password: String) async throws -> AuthSession {

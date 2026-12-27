@@ -20,6 +20,12 @@ public final class LocalUserBackendClient: PeeGridBackendClient {
         try await server.signUp(storage, email: email, password: password, username: username)
     }
 
+    public func verifySignUpOTP(email: String, code: String, username: String) async throws -> AuthSession {
+        throw BackendError.invalidVerificationCode
+    }
+
+    public func resendSignUpOTP(email: String) async throws {}
+
     public func signIn(email: String, password: String) async throws -> AuthSession {
         try await server.signIn(storage, email: email, password: password)
     }
