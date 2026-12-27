@@ -43,6 +43,10 @@ struct GridSettingsSheet: View {
         members.filter { $0.userID != appState.authSession?.userID }
     }
 
+    private var pendingTransfer: OwnershipTransferRecord? {
+        appState.pendingOwnershipTransfers.first { $0.gridID == summary.id }
+    }
+
     private var invitableFriends: [FriendshipRecord] {
         let memberIDs = Set(members.map(\.userID))
         return appState.friendships.filter { $0.status == .accepted && !memberIDs.contains($0.peerUserID) }
@@ -101,6 +105,59 @@ struct GridSettingsSheet: View {
                                     Image(systemName: "ellipsis.circle")
                                         .foregroundStyle(.secondary)
                                 }
+                            }
+                        }
+                    }
+                }
+
+                if let transfer = pendingTransfer {
+                    if transfer.fromUserID == appState.authSession?.userID {
+                        Section("Bekleyen sahiplik devri") {
+                            Text("@\(transfer.toUsername) onayı bekleniyor. Kabul edene kadar tablo sahipliği sende kalır.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("Devir isteğini iptal et", role: .destructive) {
+                                Task {
+                                    let result = await appState.cancelOwnershipTransfer(transferID: transfer.id)
+                                    if case .failure(let error) = result {
+                                        errorText = appState.localizedBackendError(error)
+                                    } else {
+                                        onUpdated()
+                                    }
+                                }
+                            }
+                        }
+                    } else if transfer.toUserID == appState.authSession?.userID {
+                        Section("Sahiplik devri isteği") {
+                            Text("@\(transfer.fromUsername) sahipliği sana devretmek istiyor.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 10) {
+                                Button("Reddet") {
+                                    Task {
+                                        let result = await appState.respondOwnershipTransfer(transferID: transfer.id, accept: false)
+                                        if case .failure(let error) = result {
+                                            errorText = appState.localizedBackendError(error)
+                                        } else {
+                                            onUpdated()
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+
+                                Button("Kabul et") {
+                                    Task {
+                                        let result = await appState.respondOwnershipTransfer(transferID: transfer.id, accept: true)
+                                        if case .failure(let error) = result {
+                                            errorText = appState.localizedBackendError(error)
+                                        } else {
+                                            onUpdated()
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(PeeGridTheme.accent)
+                                .foregroundStyle(PeeGridTheme.inkOnAccent)
                             }
                         }
                     }
@@ -231,9 +288,9 @@ struct GridSettingsSheet: View {
                 titleVisibility: .visible
             ) {
                 if let target = memberForOwnership {
-                    Button("@\(target.username) yeni sahip olsun") {
+                    Button("Devir isteği gönder") {
                         Task {
-                            let result = await appState.transferOwnership(gridID: summary.id, newOwnerUserID: target.userID)
+                            let result = await appState.requestOwnershipTransfer(gridID: summary.id, newOwnerUserID: target.userID)
                             if case .failure(let error) = result {
                                 errorText = appState.localizedBackendError(error)
                             } else {
@@ -244,6 +301,10 @@ struct GridSettingsSheet: View {
                     }
                 }
                 Button("Vazgeç", role: .cancel) { memberForOwnership = nil }
+            } message: {
+                if let target = memberForOwnership {
+                    Text("@\(target.username) kabul edene kadar tablo sahipliği sende kalır.")
+                }
             }
         }
     }

@@ -85,6 +85,48 @@ public struct FriendshipRecord: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public struct OwnershipTransferRecord: Codable, Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let gridID: UUID
+    public let gridName: String
+    public let fromUserID: UUID
+    public let fromUsername: String
+    public let toUserID: UUID
+    public let toUsername: String
+    public let createdAt: Date
+
+    public init(
+        id: UUID,
+        gridID: UUID,
+        gridName: String,
+        fromUserID: UUID,
+        fromUsername: String,
+        toUserID: UUID,
+        toUsername: String,
+        createdAt: Date
+    ) {
+        self.id = id
+        self.gridID = gridID
+        self.gridName = gridName
+        self.fromUserID = fromUserID
+        self.fromUsername = fromUsername
+        self.toUserID = toUserID
+        self.toUsername = toUsername
+        self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case gridID = "grid_id"
+        case gridName = "grid_name"
+        case fromUserID = "from_user_id"
+        case fromUsername = "from_username"
+        case toUserID = "to_user_id"
+        case toUsername = "to_username"
+        case createdAt = "created_at"
+    }
+}
+
 public struct GridInviteRecord: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let gridID: UUID

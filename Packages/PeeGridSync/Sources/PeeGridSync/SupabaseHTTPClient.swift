@@ -336,8 +336,22 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
         try await execute("leave_or_remove_membership", ["p_membership_id": membershipID.uuidString])
     }
 
-    public func transferOwnership(gridID: UUID, newOwnerUserID: UUID) async throws {
-        try await execute("transfer_grid_ownership", ["p_grid_id": gridID.uuidString, "p_new_owner_user_id": newOwnerUserID.uuidString])
+    public func listMyOwnershipTransfers() async throws -> [OwnershipTransferRecord] {
+        try await rpc("list_my_ownership_transfers")
+    }
+
+    public func requestOwnershipTransfer(gridID: UUID, newOwnerUserID: UUID) async throws -> OwnershipTransferRecord {
+        try await rpc("request_grid_ownership_transfer", [
+            "p_grid_id": gridID.uuidString, "p_new_owner_user_id": newOwnerUserID.uuidString
+        ])
+    }
+
+    public func cancelOwnershipTransfer(transferID: UUID) async throws {
+        try await execute("cancel_grid_ownership_transfer", ["p_transfer_id": transferID.uuidString])
+    }
+
+    public func respondOwnershipTransfer(transferID: UUID, accept: Bool) async throws {
+        try await execute("respond_grid_ownership_transfer", ["p_transfer_id": transferID.uuidString, "p_accept": accept])
     }
 
     public func deleteGridAsSoleOwner(gridID: UUID) async throws {
@@ -376,7 +390,7 @@ public actor SupabaseHTTPClient: PeeGridBackendClient {
 
     public func deleteMyAccount() async throws {
         let user = storage.load()?.userID
-        try await execute("delete_my_account_data")
+        _ = try await authorized(request("/functions/v1/delete-account", [:]))
         if storage.load()?.userID == user { try storage.clear() }
     }
 

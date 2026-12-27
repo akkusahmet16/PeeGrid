@@ -52,6 +52,7 @@ public final class AppState {
     public private(set) var friendships: [FriendshipRecord] = []
     public private(set) var sharedGrids: [SharedGridSummary] = []
     public private(set) var pendingInvites: [GridInviteRecord] = []
+    public private(set) var pendingOwnershipTransfers: [OwnershipTransferRecord] = []
     public private(set) var activeSharedGridDetails: [UUID: SharedGridDetail] = [:]
     /// Account-scoped enabled membership UUIDs persisted for offline cold starts (no named group data on disk).
     public private(set) var cachedEnabledMembershipIDs: Set<UUID> = []
@@ -71,6 +72,8 @@ public final class AppState {
     private var pendingUndoStart: UndoBannerState?
     @ObservationIgnored
     private var sessionGeneration: Int = 0
+    @ObservationIgnored
+    private var socialRefreshGeneration: Int = 0
     @ObservationIgnored
     private var syncNeedsRescan = false
     @ObservationIgnored
@@ -647,31 +650,39 @@ public final class AppState {
     public func refreshSocialState() async {
         guard let backend, isSignedIn, !isSigningOut else { return }
         let gen = sessionGeneration
+        socialRefreshGeneration += 1
+        let refreshGen = socialRefreshGeneration
         isSocialBusy = true
         defer {
-            if gen == sessionGeneration { isSocialBusy = false }
+            if gen == sessionGeneration && refreshGen == socialRefreshGeneration {
+                isSocialBusy = false
+            }
         }
 
         do {
             async let fetchedFriends = backend.listFriendships()
             async let fetchedGrids = backend.listMyGrids()
             async let fetchedInvites = backend.listMyInvites()
-            let (friends, grids, invites) = try await (fetchedFriends, fetchedGrids, fetchedInvites)
-            guard gen == sessionGeneration else { return }
+            async let fetchedTransfers: [OwnershipTransferRecord]? = try? backend.listMyOwnershipTransfers()
+            let (friends, grids, invites, transfers) = try await (fetchedFriends, fetchedGrids, fetchedInvites, fetchedTransfers)
+            guard gen == sessionGeneration && refreshGen == socialRefreshGeneration else { return }
             friendships = friends
             sharedGrids = grids
             pendingInvites = invites
+            if let transfers {
+                pendingOwnershipTransfers = transfers
+            }
             if let userID = authSession?.userID {
                 saveCachedEnabledMemberships(for: userID, from: grids)
             }
         } catch let error as BackendError {
-            guard gen == sessionGeneration else { return }
+            guard gen == sessionGeneration && refreshGen == socialRefreshGeneration else { return }
             if case .networkUnavailable = error {
                 return
             }
             errorMessage = localizedBackendError(error)
         } catch {
-            guard gen == sessionGeneration else { return }
+            guard gen == sessionGeneration && refreshGen == socialRefreshGeneration else { return }
             errorMessage = "Ortak veriler yenilenemedi."
         }
     }
@@ -853,12 +864,47 @@ public final class AppState {
         }
     }
 
-    public func transferOwnership(gridID: UUID, newOwnerUserID: UUID) async -> Result<Void, BackendError> {
+    public func requestOwnershipTransfer(gridID: UUID, newOwnerUserID: UUID) async -> Result<OwnershipTransferRecord, BackendError> {
         guard let backend, isSignedIn else { return .failure(.unauthenticated) }
         do {
-            try await backend.transferOwnership(gridID: gridID, newOwnerUserID: newOwnerUserID)
-            _ = await loadSharedGridDetail(gridID: gridID)
-            await refreshSharedGrids()
+            let record = try await backend.requestOwnershipTransfer(gridID: gridID, newOwnerUserID: newOwnerUserID)
+            await refreshSocialState()
+            showNotice("Sahiplik devir isteği gönderildi.")
+            return .success(record)
+        } catch let error as BackendError {
+            return .failure(error)
+        } catch {
+            return .failure(.serverError(error.localizedDescription))
+        }
+    }
+
+    public func cancelOwnershipTransfer(transferID: UUID) async -> Result<Void, BackendError> {
+        guard let backend, isSignedIn else { return .failure(.unauthenticated) }
+        let knownGridID = pendingOwnershipTransfers.first(where: { $0.id == transferID })?.gridID
+        do {
+            try await backend.cancelOwnershipTransfer(transferID: transferID)
+            await refreshSocialState()
+            if let knownGridID,
+               let updated = sharedGrids.first(where: { $0.id == knownGridID }),
+               updated.myRole != .owner {
+                showNotice("Alıcı isteği daha önce kabul etti; sahiplik devredildi.")
+            } else {
+                showNotice("Devir isteği iptal edildi.")
+            }
+            return .success(())
+        } catch let error as BackendError {
+            return .failure(error)
+        } catch {
+            return .failure(.serverError(error.localizedDescription))
+        }
+    }
+
+    public func respondOwnershipTransfer(transferID: UUID, accept: Bool) async -> Result<Void, BackendError> {
+        guard let backend, isSignedIn else { return .failure(.unauthenticated) }
+        do {
+            try await backend.respondOwnershipTransfer(transferID: transferID, accept: accept)
+            await refreshSocialState()
+            showNotice(accept ? "Tablo sahipliği sana geçti." : "Devir isteği reddedildi.")
             return .success(())
         } catch let error as BackendError {
             return .failure(error)
@@ -929,6 +975,7 @@ public final class AppState {
         friendships = []
         sharedGrids = []
         pendingInvites = []
+        pendingOwnershipTransfers = []
         activeSharedGridDetails = [:]
     }
 

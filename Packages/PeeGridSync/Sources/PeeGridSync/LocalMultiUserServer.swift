@@ -28,6 +28,16 @@ public actor LocalMultiUserServer {
         let createdAt: Date
     }
 
+    private struct Transfer {
+        let grid: UUID
+        let sender: UUID
+        let recipient: UUID
+        let createdAt: Date
+        var pending = true
+
+        func involves(_ user: UUID) -> Bool { sender == user || recipient == user }
+    }
+
     private struct Membership {
         struct Window {
             let start: Date
@@ -75,6 +85,7 @@ public actor LocalMultiUserServer {
     private var friendships: [UUID: Friendship] = [:]
     private var blocks: [UUID: Friendship] = [:]
     private var grids: [UUID: Grid] = [:]
+    private var transfers: [UUID: Transfer] = [:]
     private var invites: [UUID: Invite] = [:]
     private var memberships: [UUID: Membership] = [:]
     private var logs: [UUID: GridEvent] = [:]
@@ -365,6 +376,9 @@ public actor LocalMultiUserServer {
 
     // Only cell totals cross this boundary. A retry sees an inactive membership.
     private func close(_ member: Membership, at now: Date) {
+        for (id, transfer) in transfers where transfer.grid == member.grid && transfer.involves(member.user) {
+            transfers[id]?.pending = false
+        }
         for index in member.shares.values {
             grids[member.grid]?.retained[index, default: 0] += 1
         }
@@ -375,14 +389,61 @@ public actor LocalMultiUserServer {
         grids[member.grid]?.version += 1
     }
 
-    func transferOwnership(_ storage: SessionStorage, gridID: UUID, newOwnerUserID: UUID) throws {
+    private func transferRecord(_ id: UUID, _ transfer: Transfer) -> OwnershipTransferRecord {
+        OwnershipTransferRecord(
+            id: id, gridID: transfer.grid, gridName: grids[transfer.grid]!.name,
+            fromUserID: transfer.sender, fromUsername: accounts[transfer.sender]!.username,
+            toUserID: transfer.recipient, toUsername: accounts[transfer.recipient]!.username,
+            createdAt: transfer.createdAt
+        )
+    }
+
+    func listMyOwnershipTransfers(_ storage: SessionStorage) throws -> [OwnershipTransferRecord] {
         let user = try caller(storage)
-        guard grids[gridID]?.owner == user else { throw BackendError.forbidden }
-        guard newOwnerUserID != user else { throw BackendError.forbidden }
+        return transfers.compactMap { id, transfer -> OwnershipTransferRecord? in
+            guard transfer.pending, transfer.involves(user) else { return nil }
+            return transferRecord(id, transfer)
+        }.sorted {
+            $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt
+        }
+    }
+
+    func requestOwnershipTransfer(
+        _ storage: SessionStorage, gridID: UUID, newOwnerUserID: UUID
+    ) throws -> OwnershipTransferRecord {
+        let user = try caller(storage)
+        guard grids[gridID]?.owner == user, newOwnerUserID != user else { throw BackendError.forbidden }
         _ = try requireMember(newOwnerUserID, in: gridID)
-        invites = invites.filter { $0.value.grid != gridID }
-        grids[gridID]?.owner = newOwnerUserID
-        grids[gridID]?.version += 1
+        for (id, transfer) in transfers where transfer.grid == gridID && transfer.pending {
+            transfers[id]?.pending = false
+        }
+        let id = UUID()
+        let transfer = Transfer(grid: gridID, sender: user, recipient: newOwnerUserID, createdAt: clock())
+        transfers[id] = transfer
+        return transferRecord(id, transfer)
+    }
+
+    func cancelOwnershipTransfer(_ storage: SessionStorage, transferID: UUID) throws {
+        let user = try caller(storage)
+        guard transfers[transferID]?.sender == user else { throw BackendError.forbidden }
+        transfers[transferID]?.pending = false
+    }
+
+    func respondOwnershipTransfer(_ storage: SessionStorage, transferID: UUID, accept: Bool) throws {
+        let user = try caller(storage)
+        guard let transfer = transfers[transferID], transfer.pending, transfer.recipient == user else {
+            throw BackendError.forbidden
+        }
+        if accept {
+            let gridID = transfer.grid
+            guard grids[gridID]?.owner == transfer.sender else { throw BackendError.forbidden }
+            _ = try requireMember(transfer.sender, in: gridID)
+            _ = try requireMember(user, in: gridID)
+            invites = invites.filter { $0.value.grid != gridID }
+            grids[gridID]?.owner = user
+            grids[gridID]?.version += 1
+        }
+        transfers[transferID]?.pending = false
     }
 
     func deleteGridAsSoleOwner(_ storage: SessionStorage, gridID: UUID) throws {
@@ -393,6 +454,7 @@ public actor LocalMultiUserServer {
     }
 
     private func deleteGrid(_ id: UUID) {
+        transfers = transfers.filter { $0.value.grid != id }
         grids.removeValue(forKey: id)
         memberships = memberships.filter { $0.value.grid != id }
         invites = invites.filter { $0.value.grid != id }
@@ -410,6 +472,7 @@ public actor LocalMultiUserServer {
         for member in memberships.values where member.active && member.user == user {
             close(member, at: now)
         }
+        transfers = transfers.filter { !$0.value.involves(user) }
         memberships = memberships.filter { $0.value.user != user }
         invites = invites.filter { $0.value.sender != user && $0.value.recipient != user }
         friendships = friendships.filter { $0.value.peer(of: user) == nil }

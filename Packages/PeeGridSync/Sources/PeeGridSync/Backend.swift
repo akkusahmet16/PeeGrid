@@ -89,7 +89,10 @@ public protocol PeeGridBackendClient: Sendable {
     func respondInvite(inviteID: UUID, accept: Bool) async throws -> SharedGridSummary?
     func setSharingEnabled(membershipID: UUID, enabled: Bool) async throws
     func leaveOrRemoveMembership(membershipID: UUID) async throws
-    func transferOwnership(gridID: UUID, newOwnerUserID: UUID) async throws
+    func listMyOwnershipTransfers() async throws -> [OwnershipTransferRecord]
+    func requestOwnershipTransfer(gridID: UUID, newOwnerUserID: UUID) async throws -> OwnershipTransferRecord
+    func cancelOwnershipTransfer(transferID: UUID) async throws
+    func respondOwnershipTransfer(transferID: UUID, accept: Bool) async throws
     func deleteGridAsSoleOwner(gridID: UUID) async throws
     func getGridDetail(gridID: UUID) async throws -> SharedGridDetail
     func getGridMinuteBreakdown(gridID: UUID, weeklyIndex: Int) async throws -> GridMinuteBreakdown

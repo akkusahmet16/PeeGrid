@@ -94,8 +94,20 @@ public final class LocalUserBackendClient: PeeGridBackendClient {
         try await server.leaveOrRemoveMembership(storage, membershipID: membershipID)
     }
 
-    public func transferOwnership(gridID: UUID, newOwnerUserID: UUID) async throws {
-        try await server.transferOwnership(storage, gridID: gridID, newOwnerUserID: newOwnerUserID)
+    public func listMyOwnershipTransfers() async throws -> [OwnershipTransferRecord] {
+        try await server.listMyOwnershipTransfers(storage)
+    }
+
+    public func requestOwnershipTransfer(gridID: UUID, newOwnerUserID: UUID) async throws -> OwnershipTransferRecord {
+        try await server.requestOwnershipTransfer(storage, gridID: gridID, newOwnerUserID: newOwnerUserID)
+    }
+
+    public func cancelOwnershipTransfer(transferID: UUID) async throws {
+        try await server.cancelOwnershipTransfer(storage, transferID: transferID)
+    }
+
+    public func respondOwnershipTransfer(transferID: UUID, accept: Bool) async throws {
+        try await server.respondOwnershipTransfer(storage, transferID: transferID, accept: accept)
     }
 
     public func deleteGridAsSoleOwner(gridID: UUID) async throws {

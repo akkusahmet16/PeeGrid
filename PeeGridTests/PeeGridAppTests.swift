@@ -519,6 +519,49 @@ final class PeeGridAppTests: XCTestCase {
         XCTAssertEqual(state.syncStatus(for: event.id), .synced)
     }
 
+    func testOwnershipTransferRequiresRecipientAcceptance() async throws {
+        let baseNow = now
+        let server = LocalMultiUserServer(clock: { baseNow })
+
+        let ahmet = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        let ece = AppState(store: try makeStore(), backend: server.makeClient(), defaults: makeEphemeralDefaults())
+        defer {
+            ahmet.dismissUndoBanner(); ahmet.clearNotice()
+            ece.dismissUndoBanner(); ece.clearNotice()
+        }
+
+        try await ahmet.signUp(email: "owner@t.test", password: "password123", username: "owner_a", migrateLocalLogs: false).get()
+        try await ece.signUp(email: "member@t.test", password: "password123", username: "member_e", migrateLocalLogs: false).get()
+        try await ahmet.sendFriendRequest(username: "member_e").get()
+
+        await ece.refreshSocialState()
+        let req = try XCTUnwrap(ece.friendships.first)
+        await ece.respondFriendRequest(friendshipID: req.id, accept: true)
+        await ahmet.refreshSocialState()
+
+        let eceID = try XCTUnwrap(ece.authSession?.userID)
+        let grid = try await ahmet.createGrid(name: "Devir Testi", inviteeIDs: [eceID]).get()
+        await ece.refreshSocialState()
+        let invite = try XCTUnwrap(ece.pendingInvites.first)
+        await ece.respondInvite(inviteID: invite.id, accept: true)
+
+        let transfer = try await ahmet.requestOwnershipTransfer(gridID: grid.id, newOwnerUserID: eceID).get()
+        XCTAssertEqual(ahmet.sharedGrids.first(where: { $0.id == grid.id })?.myRole, .owner)
+        XCTAssertEqual(ahmet.pendingOwnershipTransfers.map(\.id), [transfer.id])
+
+        await ece.refreshSocialState()
+        XCTAssertEqual(ece.sharedGrids.first(where: { $0.id == grid.id })?.myRole, .member)
+        XCTAssertEqual(ece.pendingOwnershipTransfers.map(\.id), [transfer.id])
+
+        try await ece.respondOwnershipTransfer(transferID: transfer.id, accept: true).get()
+        await ahmet.refreshSocialState()
+
+        XCTAssertEqual(ece.sharedGrids.first(where: { $0.id == grid.id })?.myRole, .owner)
+        XCTAssertEqual(ahmet.sharedGrids.first(where: { $0.id == grid.id })?.myRole, .member)
+        XCTAssertTrue(ece.pendingOwnershipTransfers.isEmpty)
+        XCTAssertTrue(ahmet.pendingOwnershipTransfers.isEmpty)
+    }
+
     private func makeEphemeralDefaults() -> UserDefaults {
         let suite = "com.peegrid.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

@@ -15,6 +15,11 @@ struct GridsTabView: View {
         appState.store.personalGridKey
     }
 
+    private var incomingOwnershipTransfers: [OwnershipTransferRecord] {
+        guard let userID = appState.authSession?.userID else { return [] }
+        return appState.pendingOwnershipTransfers.filter { $0.toUserID == userID }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -25,6 +30,15 @@ struct GridsTabView: View {
                     .listRowBackground(PeeGridTheme.surface(for: colorScheme))
                 } header: {
                     Text("Tabloların")
+                }
+
+                if appState.isSignedIn && !incomingOwnershipTransfers.isEmpty {
+                    Section("Sahiplik devir istekleri") {
+                        ForEach(incomingOwnershipTransfers) { transfer in
+                            ownershipTransferRow(transfer)
+                                .listRowBackground(PeeGridTheme.surface(for: colorScheme))
+                        }
+                    }
                 }
 
                 if appState.isSignedIn && !appState.pendingInvites.isEmpty {
@@ -212,6 +226,40 @@ struct GridsTabView: View {
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func ownershipTransferRow(_ transfer: OwnershipTransferRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(transfer.gridName)
+                .font(.headline.weight(.semibold))
+            Text("@\(transfer.fromUsername) bu tablonun sahipliğini sana devretmek istiyor.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                Button("Reddet") {
+                    Task {
+                        if case .failure(let error) = await appState.respondOwnershipTransfer(transferID: transfer.id, accept: false) {
+                            appState.errorMessage = appState.localizedBackendError(error)
+                        }
+                    }
+                }
+                .buttonStyle(.bordered)
+
+                Button("Kabul et") {
+                    Task {
+                        if case .failure(let error) = await appState.respondOwnershipTransfer(transferID: transfer.id, accept: true) {
+                            appState.errorMessage = appState.localizedBackendError(error)
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(PeeGridTheme.accent)
+                .foregroundStyle(PeeGridTheme.inkOnAccent)
+            }
+            .padding(.top, 2)
+        }
+        .padding(.vertical, 4)
     }
 
     private func inviteRow(_ invite: GridInviteRecord) -> some View {

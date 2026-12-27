@@ -268,9 +268,57 @@ final class SocialAcceptanceTests: XCTestCase {
         let g = try await SocialGroup()
         await expect(.ownerMustTransferOrDeleteFirst) { try await g.ahmet.leaveOrRemoveMembership(membershipID: g.owner) }
         await expect(.ownerMustTransferOrDeleteFirst) { try await g.ahmet.deleteGridAsSoleOwner(gridID: g.grid) }
-        await expect(.forbidden) { try await g.ahmet.transferOwnership(gridID: g.grid, newOwnerUserID: g.outsiderID) }
-        try await g.ahmet.transferOwnership(gridID: g.grid, newOwnerUserID: g.eceID)
+        func request() async throws -> OwnershipTransferRecord {
+            try await g.ahmet.requestOwnershipTransfer(gridID: g.grid, newOwnerUserID: g.eceID)
+        }
+        await expect(.forbidden) {
+            _ = try await g.ahmet.requestOwnershipTransfer(gridID: g.grid, newOwnerUserID: g.outsiderID)
+        }
+        let replaced = try await request()
+        let pending = try await request()
+        await expect(.forbidden) { try await g.ece.respondOwnershipTransfer(transferID: replaced.id, accept: true) }
+        let outgoing = try await g.ahmet.listMyOwnershipTransfers()
+        let incoming = try await g.ece.listMyOwnershipTransfers()
+        let unrelated = try await g.outsider.listMyOwnershipTransfers()
+        XCTAssertEqual(outgoing, [pending])
+        XCTAssertEqual(incoming, [pending])
+        XCTAssertTrue(unrelated.isEmpty)
+        for client in [g.ahmet, g.outsider] {
+            for accept in [true, false] {
+                await expect(.forbidden) { try await client.respondOwnershipTransfer(transferID: pending.id, accept: accept) }
+            }
+        }
+        await expect(.forbidden) { try await g.ece.cancelOwnershipTransfer(transferID: pending.id) }
+        try await g.ece.respondOwnershipTransfer(transferID: pending.id, accept: false)
+        let unchanged = try await g.detail()
+        XCTAssertEqual(unchanged.summary.ownerID, g.ahmetID)
+        await expect(.forbidden) { try await g.ece.respondOwnershipTransfer(transferID: pending.id, accept: true) }
+
+        let cancelled = try await request()
+        try await g.ahmet.cancelOwnershipTransfer(transferID: cancelled.id)
+        try await g.ahmet.cancelOwnershipTransfer(transferID: cancelled.id)
+        await expect(.forbidden) { try await g.ece.respondOwnershipTransfer(transferID: cancelled.id, accept: true) }
+
+        let stale = try await request()
+        try await g.ece.leaveOrRemoveMembership(membershipID: g.member)
+        let remainingRequests = try await g.ahmet.listMyOwnershipTransfers()
+        XCTAssertTrue(remainingRequests.isEmpty)
+        let invite = try await g.ahmet.inviteFriend(gridID: g.grid, inviteeID: g.eceID)
+        _ = try await g.ece.respondInvite(inviteID: invite.id, accept: true)
+        await expect(.forbidden) { try await g.ece.respondOwnershipTransfer(transferID: stale.id, accept: true) }
+
+        let friendship = try await g.ahmet.sendFriendRequest(username: "outsider")
+        try await g.outsider.respondFriendRequest(friendshipID: friendship.id, accept: true)
+        _ = try await g.ahmet.inviteFriend(gridID: g.grid, inviteeID: g.outsiderID)
+        let accepted = try await request()
+        let before = try await g.detail()
+        try await g.ece.respondOwnershipTransfer(transferID: accepted.id, accept: true)
+        let invites = try await g.outsider.listMyInvites()
+        let resolved = try await g.ece.listMyOwnershipTransfers()
+        XCTAssertTrue(invites.isEmpty)
+        XCTAssertTrue(resolved.isEmpty)
         let transferred = try await g.detail()
+        XCTAssertEqual(transferred.summary.version, before.summary.version + 1)
         XCTAssertEqual(transferred.summary.myRole, .member)
         XCTAssertEqual(transferred.summary.ownerID, g.eceID)
         try await g.ahmet.leaveOrRemoveMembership(membershipID: g.owner)
@@ -289,7 +337,10 @@ final class SocialAcceptanceTests: XCTestCase {
         await expect(.ownerMustTransferOrDeleteFirst) { try await g.ahmet.deleteMyAccount() }
         let before = try await g.detail()
         XCTAssertEqual(before.summary.memberCount, 2)
+        _ = try await g.ahmet.requestOwnershipTransfer(gridID: g.grid, newOwnerUserID: g.eceID)
         try await g.ece.deleteMyAccount()
+        let transfers = try await g.ahmet.listMyOwnershipTransfers()
+        XCTAssertTrue(transfers.isEmpty)
         let session = await g.ece.currentSession()
         XCTAssertNil(session)
         await expect(.unauthenticated) { _ = try await otherDevice.listMyGrids() }

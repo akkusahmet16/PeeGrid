@@ -406,7 +406,7 @@ final class SupabaseHTTPClientTests: XCTestCase {
         """
         let (api, script) = client(
             Reply(summary), Reply("[\(summary)]"), Reply(invitation), Reply("[\(invitation)]"),
-            Reply(status: 204), Reply(minute), Reply(), Reply(), Reply(), Reply(), Reply(), Reply()
+            Reply(status: 204), Reply(minute), Reply(), Reply(), Reply(), Reply()
         )
         let created = try await api.createGrid(name: "A", inviteeIDs: [peer])
         let grids = try await api.listMyGrids()
@@ -420,12 +420,9 @@ final class SupabaseHTTPClientTests: XCTestCase {
         XCTAssertEqual(detail.contributors, [.init(userID: id, username: "ece", count: 1)])
         XCTAssertEqual(detail.retainedFormerMembersCount, 2)
         try await api.setSharingEnabled(membershipID: member, enabled: false)
-        try await api.transferOwnership(gridID: grid, newOwnerUserID: peer)
         try await api.leaveOrRemoveMembership(membershipID: member)
         try await api.deleteGridAsSoleOwner(gridID: grid)
         try await api.deleteLog(logID: log)
-        try await api.deleteMyAccount()
-        XCTAssertNil(storage.load())
         try checkRPCs(script, [
             ("create_grid", ["p_name": "A", "p_invitee_ids": [peer.uuidString]]),
             ("list_my_grids", [:]),
@@ -434,12 +431,55 @@ final class SupabaseHTTPClientTests: XCTestCase {
             ("respond_grid_invite", ["p_invite_id": invite.uuidString, "p_accept": false]),
             ("get_grid_minute_details", ["p_grid_id": grid.uuidString, "p_weekly_index": 877]),
             ("set_sharing_enabled", ["p_membership_id": member.uuidString, "p_enabled": false]),
-            ("transfer_grid_ownership", ["p_grid_id": grid.uuidString, "p_new_owner_user_id": peer.uuidString]),
             ("leave_or_remove_membership", ["p_membership_id": member.uuidString]),
             ("delete_grid_as_sole_owner", ["p_grid_id": grid.uuidString]),
-            ("delete_pee_log", ["p_log_id": log.uuidString]),
-            ("delete_my_account_data", [:])
+            ("delete_pee_log", ["p_log_id": log.uuidString])
         ])
+    }
+
+    func testOwnershipTransferRPCContracts() async throws {
+        try seed()
+        let grid = UUID(), peer = UUID(), transfer = UUID()
+        let row = """
+        {"id":"\(transfer)","grid_id":"\(grid)","grid_name":"A","from_user_id":"\(id)",
+         "from_username":"ece","to_user_id":"\(peer)","to_username":"ahmet","created_at":"2024-01-01T00:00:00Z"}
+        """
+        let (api, script) = client(Reply(row), Reply("[\(row)]"), Reply(), Reply())
+        let sent = try await api.requestOwnershipTransfer(gridID: grid, newOwnerUserID: peer)
+        XCTAssertEqual(sent, OwnershipTransferRecord(
+            id: transfer, gridID: grid, gridName: "A", fromUserID: id, fromUsername: "ece",
+            toUserID: peer, toUsername: "ahmet", createdAt: Date(timeIntervalSince1970: 1_704_067_200)
+        ))
+        let listed = try await api.listMyOwnershipTransfers()
+        XCTAssertEqual(listed, [sent])
+        try await api.cancelOwnershipTransfer(transferID: transfer)
+        try await api.respondOwnershipTransfer(transferID: transfer, accept: true)
+        try checkRPCs(script, [
+            ("request_grid_ownership_transfer", ["p_grid_id": grid.uuidString, "p_new_owner_user_id": peer.uuidString]),
+            ("list_my_ownership_transfers", [:]),
+            ("cancel_grid_ownership_transfer", ["p_transfer_id": transfer.uuidString]),
+            ("respond_grid_ownership_transfer", ["p_transfer_id": transfer.uuidString, "p_accept": true])
+        ])
+    }
+
+    func testDeleteAccountEdgeFunctionPreservesSessionUntilSuccess() async throws {
+        try seed()
+        let (api, script) = client(
+            Reply(#"{"message":"owner_must_transfer_or_delete"}"#, status: 409),
+            Reply(#"{"deleted":true}"#)
+        )
+        do {
+            try await api.deleteMyAccount()
+            XCTFail("Expected owner guard")
+        } catch { XCTAssertEqual(error as? BackendError, .ownerMustTransferOrDeleteFirst) }
+        XCTAssertEqual(storage.load()?.userID, id)
+        try await api.deleteMyAccount()
+        XCTAssertNil(storage.load())
+        XCTAssertEqual(script.requests.count, 2)
+        for request in script.requests {
+            check(request, "/functions/v1/delete-account", bearer: "old")
+            XCTAssertEqual(try body(request), [:])
+        }
     }
 
     func testBundleConfiguration() throws {
