@@ -14,7 +14,7 @@
 - **Proje**: `peegrid` (`smtjwqwroglyrxbzppzg`), bölge: `eu-central-1`, durum: `ACTIVE_HEALTHY`
 - **Duraklatılan proje**: `scentindex` (`zgkuvboisxdopapsxhzj` → `INACTIVE`)
 - **Dokunulmayan projeler**: `ulupoll`, `project-jam`
-- **Uygulanan migrasyonlar**: `0001_peegrid_v1.sql` (`peegrid_v1_schema`), `0002_log_shares_composite_fk_indexes.sql` (`log_shares_composite_fk_indexes`)
+- **Uygulanan migrasyonlar**: `0001_peegrid_v1.sql` (`peegrid_v1_schema`), `0002_log_shares_composite_fk_indexes.sql` (`log_shares_composite_fk_indexes`), `0003_list_my_personal_state.sql` (`list_my_personal_state`)
 - **Canlı SQL doğrulaması**: `BEGIN ... ROLLBACK` içinde senaryolar **03–09**, RLS, arkadaşlıklar, sahiplik devri, A01/A02 kutlamaları ve hesap silme geçti; doğrulama sonrası `auth.users = 0`.
 - **Danışmanlar (`get_advisors`)**:
   - Performans: 2 bileşik FK indeksi eklendi; kalan `unindexed_foreign_keys` **0** (boş tablolarda beklenen `unused_index` INFO kayıtları hariç).
@@ -23,9 +23,9 @@
 
 ## Toplam Doğrulama Özeti
 - **`PeeGridCoreTests`**: 22/22 geçti
-- **`PeeGridSyncTests`**: 24/24 geçti
-- **`PeeGridTests` (`iPhone 17e`)**: 16/16 geçti
-- **Toplam otomatik Swift testi**: **62/62 geçti**
+- **`PeeGridSyncTests`**: 26/26 geçti (6 haneli OTP + `list_my_personal_state` dahil)
+- **`PeeGridTests` (`iPhone 17e`)**: 17/17 geçti (çıkış/tekrar giriş kişisel geçmiş geri yükleme dahil)
+- **Toplam otomatik Swift testi**: **65/65 geçti**
 - **Canlı `Info.plist` kontrolü**: `SUPABASE_URL` ve `SUPABASE_PUBLISHABLE_KEY` genişletildi, konum izni yok, `DEVELOPMENT_TEAM = 99Q44XSMVP` korundu.
 
 ## Ertelenen / Sonraki Adımlar
