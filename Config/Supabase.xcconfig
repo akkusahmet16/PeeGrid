@@ -1,3 +1,3 @@
-SUPABASE_URL =
-SUPABASE_PUBLISHABLE_KEY =
+SUPABASE_URL = https:/$()/smtjwqwroglyrxbzppzg.supabase.co
+SUPABASE_PUBLISHABLE_KEY = sb_publishable_r-tndrV5TnIK4fEjHOmhLA_6k2B6RaE
 #include? "Supabase.local.xcconfig"
