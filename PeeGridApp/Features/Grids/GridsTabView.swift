@@ -95,6 +95,11 @@ struct GridsTabView: View {
             .refreshable {
                 await appState.refreshSocialState()
             }
+            .task(id: appState.authSession?.userID) {
+                if appState.isSignedIn {
+                    await appState.refreshSocialState()
+                }
+            }
             .navigationDestination(for: String.self) { key in
                 if key == personalKey {
                     GridDetailView(

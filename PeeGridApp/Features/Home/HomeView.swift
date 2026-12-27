@@ -16,28 +16,31 @@ struct HomeView: View {
                 PeeGridTheme.background(for: colorScheme)
                     .ignoresSafeArea()
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 0) {
-                        headerClock
-                            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 16 : 24)
+                GeometryReader { proxy in
+                    let isCompactHeight = proxy.size.height < 650 && !dynamicTypeSize.isAccessibilitySize
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            headerClock(isCompact: isCompactHeight)
+                                .padding(.top, dynamicTypeSize.isAccessibilitySize ? 16 : (isCompactHeight ? 4 : 24))
 
-                        Spacer(minLength: 28)
+                            Spacer(minLength: isCompactHeight ? 6 : 24)
 
-                        targetRow
-                            .padding(.bottom, 18)
+                            targetRow
+                                .padding(.bottom, isCompactHeight ? 8 : 18)
 
-                        primaryRecordButton
-                            .padding(.bottom, 18)
+                            primaryRecordButton(isCompact: isCompactHeight)
+                                .padding(.bottom, isCompactHeight ? 6 : 18)
 
-                        manualEntryButton
+                            manualEntryButton(isCompact: isCompactHeight)
 
-                        Spacer(minLength: 32)
+                            Spacer(minLength: isCompactHeight ? 8 : 28)
 
-                        progressFooter
+                            progressFooter(isCompact: isCompactHeight)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, appState.undoBanner != nil || appState.statusNotice != nil ? (isCompactHeight ? 72 : 80) : (isCompactHeight ? 20 : 20))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, appState.undoBanner != nil || appState.statusNotice != nil ? 80 : 20)
                 }
 
                 VStack(spacing: 8) {
@@ -67,17 +70,17 @@ struct HomeView: View {
         }
     }
 
-    private var headerClock: some View {
+    private func headerClock(isCompact: Bool) -> some View {
         TimelineView(.everyMinute) { context in
             let current = PeeGridFormatting.currentLocalComponents(date: context.date)
-            VStack(spacing: 6) {
+            VStack(spacing: isCompact ? 2 : 6) {
                 Text(PeeGridFormatting.weekdayFull(current.weekday).uppercased(with: PeeGridFormatting.turkishLocale))
                     .font(.caption.weight(.semibold))
                     .tracking(1.4)
                     .foregroundStyle(.secondary)
 
                 Text(PeeGridFormatting.time(hour: current.hour, minute: current.minute))
-                    .font(.system(size: 56, weight: .semibold, design: .default))
+                    .font(.system(size: isCompact ? 44 : 56, weight: .semibold, design: .default))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                     .minimumScaleFactor(0.75)
@@ -121,22 +124,22 @@ struct HomeView: View {
         .accessibilityHint("Hedef tabloları görmek için dokun")
     }
 
-    private var primaryRecordButton: some View {
+    private func primaryRecordButton(isCompact: Bool) -> some View {
         Button {
             appState.tapIsedim()
         } label: {
             Text("İşedim")
-                .font(.title.weight(.bold))
+                .font(isCompact ? .title2.weight(.bold) : .title.weight(.bold))
                 .foregroundStyle(PeeGridTheme.inkOnAccent)
-                .frame(width: 212, height: 212)
+                .frame(width: isCompact ? 156 : 212, height: isCompact ? 156 : 212)
                 .background(
                     Circle()
                         .fill(PeeGridTheme.accent)
                         .shadow(
                             color: colorScheme == .dark ? PeeGridTheme.accent.opacity(0.18) : PeeGridTheme.accent.opacity(0.32),
-                            radius: 22,
+                            radius: isCompact ? 16 : 22,
                             x: 0,
-                            y: 10
+                            y: isCompact ? 6 : 10
                         )
                 )
         }
@@ -146,28 +149,29 @@ struct HomeView: View {
         .accessibilityHint("Şimdiki yerel dakikayı kişisel tablona kaydeder")
     }
 
-    private var manualEntryButton: some View {
+    private func manualEntryButton(isCompact: Bool) -> some View {
         Button {
             isShowingManualEntry = true
         } label: {
             Label("Geçmiş kayıt ekle", systemImage: "clock.arrow.circlepath")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-                .padding(.vertical, 8)
+                .padding(.vertical, isCompact ? 4 : 8)
                 .padding(.horizontal, 12)
         }
         .buttonStyle(.plain)
     }
 
-    private var progressFooter: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 14) {
+    private func progressFooter(isCompact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isCompact ? 8 : 14) {
+            VStack(spacing: isCompact ? 10 : 14) {
                 ProgressRowView(
                     title: "Günün Tamamı",
                     filled: appState.snapshot.dailyFilledCount,
                     target: GridConstants.dailyCellCount,
                     percent: appState.snapshot.dailyProgressPercent,
-                    isComplete: appState.snapshot.dailyAchievement.isActive
+                    isComplete: appState.snapshot.dailyAchievement.isActive,
+                    isCompact: isCompact
                 )
 
                 Divider()
@@ -178,10 +182,11 @@ struct HomeView: View {
                     filled: appState.snapshot.weeklyFilledCount,
                     target: GridConstants.weeklyCellCount,
                     percent: appState.snapshot.weeklyProgressPercent,
-                    isComplete: appState.snapshot.weeklyAchievement.isActive
+                    isComplete: appState.snapshot.weeklyAchievement.isActive,
+                    isCompact: isCompact
                 )
             }
-            .padding(16)
+            .padding(isCompact ? 12 : 16)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(PeeGridTheme.surface(for: colorScheme))
@@ -277,11 +282,12 @@ struct ProgressRowView: View {
     let target: Int
     let percent: Double
     let isComplete: Bool
+    var isCompact: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: isCompact ? 5 : 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(title)

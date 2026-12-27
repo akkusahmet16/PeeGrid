@@ -16,6 +16,7 @@ struct GridSettingsSheet: View {
     @State private var showDeleteConfirm = false
     @State private var memberToRemove: SharedGridMember?
     @State private var memberForOwnership: SharedGridMember?
+    @State private var invitedUserIDs: Set<UUID> = []
     @State private var errorText: String?
 
     init(
@@ -111,15 +112,19 @@ struct GridSettingsSheet: View {
                             HStack {
                                 Text("@\(friend.peerUsername)")
                                 Spacer()
-                                Button("Davet et") {
+                                Button(invitedUserIDs.contains(friend.peerUserID) ? "Davet edildi" : "Davet et") {
                                     Task {
                                         let result = await appState.inviteFriend(gridID: summary.id, inviteeID: friend.peerUserID)
-                                        if case .failure(let error) = result {
+                                        switch result {
+                                        case .success:
+                                            invitedUserIDs.insert(friend.peerUserID)
+                                        case .failure(let error):
                                             errorText = appState.localizedBackendError(error)
                                         }
                                     }
                                 }
                                 .buttonStyle(.bordered)
+                                .disabled(invitedUserIDs.contains(friend.peerUserID))
                             }
                         }
                     }

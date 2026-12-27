@@ -93,7 +93,7 @@ struct WeeklyGridView: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(PeeGridTheme.surface(for: colorScheme))
     }
@@ -202,7 +202,7 @@ struct WeeklyHourDetailSheet: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, 10)
                             .padding(.bottom, 16)
                         }
                     }
@@ -262,7 +262,7 @@ struct WeeklyHourDetailSheet: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(PeeGridTheme.surface(for: colorScheme))
     }

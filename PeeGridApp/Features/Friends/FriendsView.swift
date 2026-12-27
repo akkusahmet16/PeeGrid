@@ -5,8 +5,18 @@ struct FriendsView: View {
     @Bindable var appState: AppState
     @State private var usernameInput = ""
     @State private var requestError: String?
+    @State private var requestSuccess: String?
     @State private var friendPendingRemoval: FriendshipRecord?
     @State private var userPendingBlock: FriendshipRecord?
+
+    private var normalizedHandleInput: String {
+        let trimmed = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed).lowercased()
+    }
+
+    private var canSendRequest: Bool {
+        normalizedHandleInput.count >= 3
+    }
 
     private var incoming: [FriendshipRecord] {
         appState.friendships.filter { $0.status == .pendingIncoming }
@@ -31,13 +41,25 @@ struct FriendsView: View {
                     TextField("Tam kullanıcı adı", text: $usernameInput)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .submitLabel(.send)
+                        .onSubmit {
+                            if canSendRequest {
+                                Task { await sendRequest() }
+                            }
+                        }
                     Button("İstek") {
                         Task { await sendRequest() }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(PeeGridTheme.accent)
                     .foregroundStyle(PeeGridTheme.inkOnAccent)
-                    .disabled(usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).count < 3)
+                    .disabled(!canSendRequest)
+                }
+
+                if let requestSuccess {
+                    Label(requestSuccess, systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
                 }
 
                 if let requestError {
@@ -46,29 +68,38 @@ struct FriendsView: View {
                         .foregroundStyle(.red)
                 }
 
-                Text("Arkadaşlık ve tablo üyeliği ayrı izinlerdir. Birini arkadaş eklemek kayıtlarını paylaşmaz.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let myUsername = appState.authSession?.username {
+                    Text("Senin kullanıcı adın: @\(myUsername) · Arkadaşlık ve tablo üyeliği ayrı izinlerdir. Birini arkadaş eklemek kayıtlarını paylaşmaz.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Arkadaşlık ve tablo üyeliği ayrı izinlerdir. Birini arkadaş eklemek kayıtlarını paylaşmaz.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if !incoming.isEmpty {
                 Section("Gelen istekler") {
                     ForEach(incoming) { friend in
-                        HStack {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("@\(friend.peerUsername)")
                                 .font(.body.weight(.medium))
-                            Spacer()
-                            Button("Reddet") {
-                                Task { await appState.respondFriendRequest(friendshipID: friend.id, accept: false) }
+                                .lineLimit(1)
+                            HStack(spacing: 10) {
+                                Button("Reddet") {
+                                    Task { await appState.respondFriendRequest(friendshipID: friend.id, accept: false) }
+                                }
+                                .buttonStyle(.bordered)
+                                Button("Kabul") {
+                                    Task { await appState.respondFriendRequest(friendshipID: friend.id, accept: true) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(PeeGridTheme.accent)
+                                .foregroundStyle(PeeGridTheme.inkOnAccent)
                             }
-                            .buttonStyle(.bordered)
-                            Button("Kabul") {
-                                Task { await appState.respondFriendRequest(friendshipID: friend.id, accept: true) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(PeeGridTheme.accent)
-                            .foregroundStyle(PeeGridTheme.inkOnAccent)
                         }
+                        .padding(.vertical, 2)
                     }
                 }
             }
@@ -126,13 +157,23 @@ struct FriendsView: View {
                     ForEach(blocked) { friend in
                         HStack {
                             Text("@\(friend.peerUsername)")
+                                .lineLimit(1)
                             Spacer()
                             Button("Engeli kaldır") {
                                 Task { await appState.unblockUser(userID: friend.peerUserID) }
                             }
                             .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
                     }
+                }
+            }
+
+            if incoming.isEmpty && accepted.isEmpty && outgoing.isEmpty && blocked.isEmpty {
+                Section {
+                    Text("Henüz arkadaşın yok. Yukarıdan tam kullanıcı adıyla istek gönderebilirsin.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -192,12 +233,15 @@ struct FriendsView: View {
 
     private func sendRequest() async {
         requestError = nil
-        let handle = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        requestSuccess = nil
+        let handle = normalizedHandleInput
         let result = await appState.sendFriendRequest(username: handle)
         switch result {
         case .success:
+            requestSuccess = "@\(handle) kişisine arkadaşlık isteği gönderildi."
             usernameInput = ""
         case .failure(let error):
+            requestSuccess = nil
             requestError = appState.localizedBackendError(error)
         }
     }

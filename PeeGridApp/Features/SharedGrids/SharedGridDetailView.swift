@@ -165,6 +165,6 @@ private struct SharedMinuteBreakdownSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }

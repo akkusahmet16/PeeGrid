@@ -165,7 +165,7 @@ private struct DailyHourPickerSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedMinute: DailyMinuteSelection?
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 10)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 10)
 
     var body: some View {
         NavigationStack {
@@ -195,7 +195,7 @@ private struct DailyHourPickerSheet: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
-                            LazyVGrid(columns: columns, spacing: 6) {
+                            LazyVGrid(columns: columns, spacing: 4) {
                                 ForEach(0..<GridConstants.minutesPerHour, id: \.self) { minute in
                                     let index = hour * GridConstants.minutesPerHour + minute
                                     let count = snapshot.dailyIntensities[index]
@@ -226,7 +226,7 @@ private struct DailyHourPickerSheet: View {
                                     .accessibilityLabel("\(PeeGridFormatting.time(hour: hour, minute: minute)), \(count) kayıt")
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 12)
                         }
                         .padding(.vertical, 16)
                     }

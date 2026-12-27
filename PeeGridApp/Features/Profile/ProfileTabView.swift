@@ -164,6 +164,14 @@ struct ProfileTabView: View {
             .scrollContentBackground(.hidden)
             .background(PeeGridTheme.background(for: colorScheme).ignoresSafeArea())
             .navigationTitle("Profil")
+            .refreshable {
+                await appState.refreshSocialState()
+            }
+            .task(id: appState.authSession?.userID) {
+                if appState.isSignedIn {
+                    await appState.refreshSocialState()
+                }
+            }
             .sheet(isPresented: $showAuthSheet) {
                 AuthSheet(appState: appState)
             }
