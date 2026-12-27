@@ -158,14 +158,14 @@ final class SupabaseHTTPClientTests: XCTestCase {
             Reply("{}"),
             Reply(#"{"error_code":"otp_expired","msg":"Token has expired or is invalid"}"#, status: 403)
         )
-        let session = try await api.verifySignUpOTP(email: email, code: "123456", username: "Ece")
+        let session = try await api.verifySignUpOTP(email: email, code: "12345678", username: "Ece")
         XCTAssertEqual(session.username, "ece")
         XCTAssertEqual(storage.load(), session)
 
         try await api.resendSignUpOTP(email: email)
 
         do {
-            _ = try await api.verifySignUpOTP(email: email, code: "000000", username: "Ece")
+            _ = try await api.verifySignUpOTP(email: email, code: "00000000", username: "Ece")
             XCTFail("Expected invalidVerificationCode")
         } catch BackendError.invalidVerificationCode {
             // Expected mapping.
@@ -174,7 +174,7 @@ final class SupabaseHTTPClientTests: XCTestCase {
         let requests = script.requests
         XCTAssertEqual(requests.count, 4)
         check(requests[0], "/auth/v1/verify")
-        XCTAssertEqual(try body(requests[0]), ["email": email, "token": "123456", "type": "signup"])
+        XCTAssertEqual(try body(requests[0]), ["email": email, "token": "12345678", "type": "signup"])
         check(requests[1], "/rest/v1/rpc/upsert_my_profile", bearer: "new")
         check(requests[2], "/auth/v1/resend")
         XCTAssertEqual(try body(requests[2]), ["type": "signup", "email": email])

@@ -1067,7 +1067,7 @@ public final class AppState {
         case .emailAlreadyInUse:
             return "Bu e-posta adresi zaten kayıtlı."
         case .emailVerificationRequired:
-            return "E-posta adresine gönderilen 6 haneli doğrulama kodunu gir."
+            return "E-posta adresine gönderilen doğrulama kodunu gir."
         case .invalidVerificationCode:
             return "Doğrulama kodu geçersiz veya süresi dolmuş."
         case .usernameTaken:

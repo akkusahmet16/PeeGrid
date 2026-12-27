@@ -2,6 +2,9 @@ import PeeGridSync
 import SwiftUI
 
 struct AuthSheet: View {
+    private static let minOTPLength = 6
+    private static let maxOTPLength = 10
+
     @Bindable var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
@@ -152,16 +155,16 @@ struct AuthSheet: View {
     @ViewBuilder
     private var otpVerificationSections: some View {
         Section {
-            Text("\(email.trimmingCharacters(in: .whitespacesAndNewlines)) adresine gönderilen 6 haneli doğrulama kodunu gir.")
+            Text("\(email.trimmingCharacters(in: .whitespacesAndNewlines)) adresine gönderilen doğrulama kodunu gir.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            TextField("6 haneli kod", text: $otpCode)
+            TextField("Doğrulama kodu", text: $otpCode)
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
                 .monospacedDigit()
                 .onChange(of: otpCode) { _, newValue in
-                    let digits = String(newValue.filter(\.isNumber).prefix(6))
+                    let digits = String(newValue.filter(\.isNumber).prefix(Self.maxOTPLength))
                     if digits != newValue {
                         otpCode = digits
                     }
@@ -201,7 +204,7 @@ struct AuthSheet: View {
                     Spacer()
                 }
             }
-            .disabled(normalizedOTP.count != 6 || appState.isAuthBusy)
+            .disabled(!(Self.minOTPLength...Self.maxOTPLength).contains(normalizedOTP.count) || appState.isAuthBusy)
 
             Button("Kodu tekrar gönder") {
                 Task {
